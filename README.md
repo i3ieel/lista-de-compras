@@ -19,7 +19,7 @@ a partir da base do site. Começa em versão **beta**
   Gradle com keystore própria nos secrets do repositório. Publicar a
   release a cada compilação para a atualização aparecer.
 
-## Pendências antes do primeiro build publicado
+## Primeiro build publicado
 
 Feito em 2026-12-26: repositório público `i3ieel/lista-de-compras`
 criado pelo Gabriel; token fine-grained atualizado por ele para
@@ -53,3 +53,11 @@ pacote/nome/SHA-1, sem passo manual do Gabriel.
   Architecture pelo diretório do React Native).
 - `npx expo export --platform android` gerou o bundle.
 - Câmera, OCR, login Google e instalação só se provam no celular.
+
+## Beta publicada
+
+- Prerelease `v0.1.0-beta.1` publicada em 2026-12-26 com
+  `Lista-de-Compras.apk` (142.674.615 bytes), compilada no GitHub
+  Actions (run 51951506767) e assinada com a chave própria
+  (SHA-1 conferido no APK). Listagem na i3-Store continua
+  "Em breve" até o Gabriel testar no celular e aprovar.
