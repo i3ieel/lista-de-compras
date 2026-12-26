@@ -10,7 +10,8 @@ export type IconName =
   | 'chevronDown' | 'chevronRight' | 'close' | 'torch' | 'clock'
   | 'calendar' | 'wallet' | 'cart' | 'user' | 'info' | 'sparkles'
   | 'tree' | 'confetti' | 'egg' | 'bonfire' | 'moon' | 'sun'
-  | 'auto' | 'sort' | 'history' | 'mail' | 'lock' | 'google';
+  | 'auto' | 'sort' | 'history' | 'mail' | 'lock' | 'google'
+  | 'palette' | 'sliders' | 'eye' | 'type' | 'rows' | 'vibrate' | 'restore';
 
 export function Icon({
   name, color, size = 22,
@@ -34,7 +35,8 @@ export function Icon({
     case 'camera':
       return (<Svg {...s}><Path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2L9.5 4.5h5L16.5 7h2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5Z" /><Circle cx="12" cy="13" r="3.6" /></Svg>);
     case 'gear':
-      return (<Svg {...s}><Circle cx="12" cy="12" r="3.2" /><Path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></Svg>);
+      // Engrenagem de verdade: dentes ao redor + furo no meio.
+      return (<Svg {...s}><Path d="M10.3 3.1a1.8 1.8 0 0 1 3.4 0l.4 2.2 2.1-.7a1.8 1.8 0 0 1 2.4 2.4l-.7 2.1 2.2.4a1.8 1.8 0 0 1 0 3.4l-2.2.4.7 2.1a1.8 1.8 0 0 1-2.4 2.4l-2.1-.7-.4 2.2a1.8 1.8 0 0 1-3.4 0l-.4-2.2-2.1.7a1.8 1.8 0 0 1-2.4-2.4l.7-2.1-2.2-.4a1.8 1.8 0 0 1 0-3.4l2.2-.4-.7-2.1A1.8 1.8 0 0 1 7.8 4.6l2.1.7Z" /><Circle cx="12" cy="12" r="3.1" /></Svg>);
     case 'search':
       return (<Svg {...s}><Circle cx="11" cy="11" r="6.5" /><Path d="m16 16 4.5 4.5" /></Svg>);
     case 'plus':
@@ -89,6 +91,20 @@ export function Icon({
       return (<Svg {...s}><Rect x="3" y="5.5" width="18" height="13" rx="2.5" /><Path d="m4 7.5 8 6 8-6" /></Svg>);
     case 'lock':
       return (<Svg {...s}><Rect x="5" y="10.5" width="14" height="9.5" rx="2.5" /><Path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /><Circle cx="12" cy="15.3" r="1.2" fill={color} stroke="none" /></Svg>);
+    case 'palette':
+      return (<Svg {...s}><Path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-.8-.6-1.2-.6-2 0-.9.8-1.6 1.9-1.6H17a4 4 0 0 0 4-4c0-4.2-4-7.7-9-7.7Z" /><Circle cx="7.5" cy="10" r="1.15" fill={color} stroke="none" /><Circle cx="11" cy="6.8" r="1.15" fill={color} stroke="none" /><Circle cx="15.5" cy="8.5" r="1.15" fill={color} stroke="none" /></Svg>);
+    case 'sliders':
+      return (<Svg {...s}><Path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1" /><Circle cx="16" cy="7" r="2.2" /><Circle cx="10" cy="12" r="2.2" /><Circle cx="18" cy="17" r="2.2" /></Svg>);
+    case 'eye':
+      return (<Svg {...s}><Path d="M2.8 12S6 5.8 12 5.8 21.2 12 21.2 12 18 18.2 12 18.2 2.8 12 2.8 12Z" /><Circle cx="12" cy="12" r="3.2" /></Svg>);
+    case 'type':
+      return (<Svg {...s}><Path d="M5 6.5V4.8h14v1.7M12 4.8v14.4M9 19.2h6" /></Svg>);
+    case 'rows':
+      return (<Svg {...s}><Rect x="4" y="4.5" width="16" height="4.4" rx="1.6" /><Rect x="4" y="11" width="16" height="4.4" rx="1.6" /><Path d="M7 19.5h10" /></Svg>);
+    case 'vibrate':
+      return (<Svg {...s}><Rect x="8.5" y="5" width="7" height="14" rx="2" /><Path d="M4.8 8.5v7M19.2 8.5v7M2.2 10v4M21.8 10v4" /></Svg>);
+    case 'restore':
+      return (<Svg {...s}><Path d="M4 12a8 8 0 1 0 2.3-5.6" /><Path d="M3.8 3.8v5h5" /></Svg>);
     case 'google':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24">

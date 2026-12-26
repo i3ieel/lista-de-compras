@@ -19,17 +19,19 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.3 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, com as telas reorganizadas para ficar tudo mais limpo e fácil de achar. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
+/** Notas embutidas da 0.1.0-beta.4 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, com captura de etiqueta automática e personalização de verdade. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
+
+## Novo
+
+- Escanear etiqueta agora é automático: aponte para a etiqueta que o aplicativo identifica e captura sozinho, você confirma nome, preço e quantidade, salva e ele já volta para capturar a próxima, repetindo até você cancelar. O botão de fotografar continua lá.
+- Configurações com aba própria de Personalização, organizada por classes: tema festivo, claro ou escuro, cor de destaque, paisagem de fundo e intensidade, animações, espaçamento, tamanho das letras, captura automática e sensibilidade, vibração, sugestões, ordenação padrão e confirmação ao finalizar.
+- A escolha de temas saiu da tela inicial e mora em Configurações > Personalização. A engrenagem abre as Configurações.
 
 ## Melhorado
 
-- Interfaces reorganizadas: uma ação principal por tela, coisas agrupadas por assunto e mais respiro entre os elementos.
-- Ícones novos e consistentes em todo o aplicativo, cada ação com o seu ícone.
-- Animações mais suaves e bem distribuídas, sem pulo nem piscada.
-- Tela inicial mais limpa: Tema e Finalizadas lado a lado, busca e nova lista bem separadas.
-- Dentro da lista: andamento da compra com barra de progresso, campos com nome e totais bem visíveis na barra inferior.
-- Escanear etiqueta com moldura mais clara e confirmação organizada.
+- Animações de expandir e retrair corrigidas: sem aquele saltinho ao voltar para a posição original.
+- Engrenagem de configurações redesenhada, reconhecível de verdade.
 - Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.`
 
 /**

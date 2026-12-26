@@ -13,8 +13,8 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo, Animated, AppState, BackHandler, Easing, Modal,
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  useColorScheme,
+  Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, Vibration,
+  View, useColorScheme,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
@@ -41,6 +41,11 @@ import {
   registerUpdateBackgroundCheck,
 } from './src/appUpdate';
 import { WhatsNewCard, markWhatsNewSeen, shouldShowWhatsNew } from './src/whatsNew';
+import {
+  AccentChoice, Appearance, CaptureSensitivity, DEFAULT_PREFS, Density,
+  FontSize, Intensity, Prefs, UiAnimations, applyAccent, densityGap,
+  fontScale, loadPrefs, savePrefs,
+} from './src/prefs';
 
 const LOCAL_KEY = 'lista-compras:data:v1';
 const LOCAL_SAVED_KEY = 'lista-compras:data-saved-at:v1';
@@ -69,36 +74,68 @@ function ScreenFade({
   );
 }
 
-// ---------- painel com altura real animada (sem sobreposição) ----------
+// ---------- painel expansível sem saltinho ----------
+// Causa do saltinho antigo: ao fechar, o painel era desmontado e o
+// espaçamento (gap) da página sumia de uma vez, jogando o conteúdo
+// de baixo para cima. Agora o painel NUNCA desmonta: a altura anima
+// em pixels até 0 e fica lá, invisível e sem toque. Quem usa envolve
+// controle+painel num bloco sem gap, com o respiro dentro da altura
+// animada — assim nada salta ao expandir nem ao retrair.
 function ExpandPanel({
   open, reducedMotion, children,
 }: {
   open: boolean; reducedMotion: boolean; children: React.ReactNode;
 }) {
   const [contentH, setContentH] = useState(0);
-  const anim = useRef(new Animated.Value(0)).current;
-  const [mounted, setMounted] = useState(open);
+  const heightAnim = useRef(new Animated.Value(0)).current;
+  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const firstRef = useRef(true);
+
   useEffect(() => {
-    if (open) setMounted(true);
-    Animated.timing(anim, {
-      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 460,
-      easing: EASE, useNativeDriver: false,
-    }).start(({ finished }) => { if (finished && !open) setMounted(false); });
-  }, [open, reducedMotion, anim]);
-  if (!mounted && !open) return null;
-  const height = anim.interpolate({
-    inputRange: [0, 1], outputRange: [0, Math.max(contentH, 1)],
-  });
+    // Primeira montagem já aberta: sem animar do zero.
+    if (firstRef.current) {
+      firstRef.current = false;
+      if (open && contentH > 0) {
+        heightAnim.setValue(contentH);
+        opacityAnim.setValue(1);
+        return;
+      }
+    }
+    heightAnim.stopAnimation();
+    opacityAnim.stopAnimation();
+    const duration = reducedMotion ? 0 : 460;
+    Animated.parallel([
+      Animated.timing(heightAnim, {
+        toValue: open ? contentH : 0, duration,
+        easing: EASE, useNativeDriver: false,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: open ? 1 : 0,
+        duration: reducedMotion ? 0 : (open ? 380 : 260),
+        easing: EASE, useNativeDriver: false,
+      }),
+    ]).start();
+  }, [open, contentH, reducedMotion, heightAnim, opacityAnim]);
+
   return (
-    <Animated.View style={{ height, overflow: 'hidden', opacity: anim }}>
-      <View onLayout={(e) => setContentH(e.nativeEvent.layout.height)}>
+    <Animated.View
+      style={{ height: heightAnim, opacity: opacityAnim, overflow: 'hidden' }}
+      pointerEvents={open ? 'auto' : 'none'}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
+      <View onLayout={(e) => {
+        const h = Math.round(e.nativeEvent.layout.height);
+        if (h > 0 && Math.abs(h - contentH) > 1) setContentH(h);
+      }}>
         {children}
       </View>
     </Animated.View>
   );
 }
 
-// ---------- controle Tema/Finalizadas: squircle + rótulo + setinha ----------
+// ---------- controle expansível: squircle + rótulo + setinha ----------
 function TopControl({
   label, icon, badge, open, palette, reducedMotion, onPress,
 }: {
@@ -107,6 +144,7 @@ function TopControl({
 }) {
   const rot = useRef(new Animated.Value(open ? 1 : 0)).current;
   useEffect(() => {
+    rot.stopAnimation();
     Animated.timing(rot, {
       toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 460,
       easing: EASE, useNativeDriver: true,
@@ -248,21 +286,28 @@ function ConfirmModal({
   );
 }
 
+type SettingsPage = 'menu' | 'perfil' | 'personalizacao' | 'info';
+
 export default function App() {
   const systemDark = useColorScheme() === 'dark';
   const [choice, setChoice] = useState<ThemeChoice>('automatico');
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [today, setToday] = useState(() => new Date());
   const theme = resolveTheme(choice, today);
-  const p = paletteFor(theme, systemDark);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const dark = prefs.appearance === 'sistema' ? systemDark : prefs.appearance === 'escuro';
+  const p = applyAccent(paletteFor(theme, dark), prefs.accent, dark);
+  const [systemReduced, setSystemReduced] = useState(false);
+  const reducedMotion = systemReduced || prefs.uiAnimations !== 'completas';
+  const scale = fontScale(prefs.fontSize);
+  const gap = densityGap(prefs.density);
 
   const [user, setUser] = useState<CloudUser | null | undefined>(undefined);
   const [data, setData] = useState<AppData>(emptyData());
   const [loaded, setLoaded] = useState(false);
   const [openListId, setOpenListId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<'tema' | 'finalizadas' | null>(null);
+  const [panel, setPanel] = useState<'finalizadas' | null>(null);
   const [scanner, setScanner] = useState(false);
-  const [showAccount, setShowAccount] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -272,10 +317,18 @@ export default function App() {
   userRef.current = user;
 
   useEffect(() => { loadThemeChoice().then(setChoice).catch(() => {}); }, []);
+  useEffect(() => { loadPrefs().then(setPrefs).catch(() => {}); }, []);
+  const updatePrefs = useCallback((patch: Partial<Prefs>) => {
+    setPrefs((cur) => {
+      const next = { ...cur, ...patch };
+      savePrefs(next).catch(() => {});
+      return next;
+    });
+  }, []);
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
+    AccessibilityInfo.isReduceMotionEnabled().then(setSystemReduced).catch(() => {});
     const sub = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged', (v: boolean) => setReducedMotion(v));
+      'reduceMotionChanged', (v: boolean) => setSystemReduced(v));
     const tick = () => setToday(new Date());
     const iv = setInterval(tick, 30_000);
     const appSub = AppState.addEventListener('change', (s) => { if (s === 'active') tick(); });
@@ -339,13 +392,14 @@ export default function App() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (scanner) { setScanner(false); return true; }
-      if (showAccount) { setShowAccount(false); return true; }
+      if (settingsPage && settingsPage !== 'menu') { setSettingsPage('menu'); return true; }
+      if (settingsPage) { setSettingsPage(null); return true; }
       if (openListId) { setOpenListId(null); return true; }
       if (panel) { setPanel(null); return true; }
       return false;
     });
     return () => sub.remove();
-  }, [scanner, showAccount, openListId, panel]);
+  }, [scanner, settingsPage, openListId, panel]);
 
   const openList = data.lists.find((l) => l.id === openListId) ?? null;
   const updateList = (id: string, fn: (l: ShopList) => ShopList) =>
@@ -354,7 +408,10 @@ export default function App() {
   if (user === undefined || !loaded) {
     return (
       <View style={[styles.fill, styles.center, { backgroundColor: p.bg }]}>
-        <SceneryBackground theme={theme} dark={systemDark} reducedMotion={reducedMotion} />
+        {prefs.scenery && (
+          <SceneryBackground theme={theme} dark={dark}
+            reducedMotion={reducedMotion || !prefs.sceneryAnimation} />
+        )}
         <View style={[styles.logoSquircle, { backgroundColor: p.accent }]}>
           <Icon name="basket" color={p.onAccent} size={44} />
         </View>
@@ -366,31 +423,48 @@ export default function App() {
 
   const screenKey = !user ? 'login'
     : scanner && openList ? 'scanner'
-      : showAccount ? 'conta'
+      : settingsPage ? `config-${settingsPage}`
         : openList ? `lista-${openList.id}` : 'home';
 
   return (
     <View style={[styles.fill, { backgroundColor: p.bg }]}>
-      <StatusBar style={systemDark ? 'light' : 'dark'} />
-      <SceneryBackground theme={theme} dark={systemDark} reducedMotion={reducedMotion} />
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      {prefs.scenery && (
+        <View style={[styles.fill, styles.sceneryWrap, {
+          opacity: prefs.sceneryIntensity === 'suave' ? 0.5
+            : prefs.sceneryIntensity === 'viva' ? 1 : 0.82,
+        }]} pointerEvents="none">
+          <SceneryBackground theme={theme} dark={dark}
+            reducedMotion={reducedMotion || !prefs.sceneryAnimation} />
+        </View>
+      )}
       <ScreenFade screenKey={screenKey} reducedMotion={reducedMotion}>
         {!user ? (
           <LoginScreen palette={p} />
         ) : scanner && openList ? (
           <LabelScannerScreen
             palette={p}
+            autoCapture={prefs.autoCapture}
+            sensitivity={prefs.captureSensitivity}
+            vibration={prefs.vibration}
             onClose={() => setScanner(false)}
             onAdd={(item) => updateList(openList.id, (l) => ({ ...l, items: [...l.items, item] }))}
           />
-        ) : showAccount ? (
-          <AccountScreen
-            palette={p} user={user} onBack={() => setShowAccount(false)}
+        ) : settingsPage ? (
+          <SettingsScreen
+            palette={p} user={user} page={settingsPage} setPage={setSettingsPage}
+            theme={theme} choice={choice} prefs={prefs} reducedMotion={reducedMotion}
+            scale={scale} gap={gap}
+            onChoice={(c) => { setChoice(c); saveThemeChoice(c).catch(() => {}); }}
+            onPrefs={updatePrefs}
+            onBack={() => setSettingsPage(null)}
             onShowWhatsNew={() => setShowWhatsNew(true)}
-            onDeleted={() => { persist(emptyData()); setShowAccount(false); }}
+            onDeleted={() => { persist(emptyData()); setSettingsPage(null); }}
           />
         ) : openList ? (
           <ListScreen
             palette={p} list={openList} data={data} reducedMotion={reducedMotion}
+            prefs={prefs} scale={scale} gap={gap}
             onBack={() => setOpenListId(null)}
             onChange={(fn) => updateList(openList.id, fn)}
             onDelete={() => {
@@ -401,20 +475,19 @@ export default function App() {
           />
         ) : (
           <HomeScreen
-            palette={p} theme={theme} choice={choice} data={data} panel={panel}
-            reducedMotion={reducedMotion}
+            palette={p} theme={theme} data={data} panel={panel}
+            reducedMotion={reducedMotion} prefs={prefs} scale={scale} gap={gap}
             setPanel={setPanel}
-            onChoice={(c) => { setChoice(c); saveThemeChoice(c).catch(() => {}); }}
             onOpenList={setOpenListId}
-            onAccount={() => setShowAccount(true)}
+            onSettings={() => setSettingsPage('menu')}
             persist={persist}
           />
         )}
       </ScreenFade>
-      {!!user && <UpdateGate dark={systemDark} onBusyChange={setUpdateBusy} />}
+      {!!user && <UpdateGate dark={dark} onBusyChange={setUpdateBusy} />}
       {!!user && showWhatsNew && !updateBusy && (
         <View style={styles.modalDim}>
-          <WhatsNewCard dark={systemDark} onClose={() => {
+          <WhatsNewCard dark={dark} onClose={() => {
             markWhatsNewSeen().catch(() => {}); setShowWhatsNew(false);
           }} />
         </View>
@@ -527,14 +600,15 @@ function LoginScreen({ palette: p }: { palette: Palette }) {
 
 // ---------- tela inicial ----------
 function HomeScreen({
-  palette: p, theme, choice, data, panel, reducedMotion, setPanel, onChoice,
-  onOpenList, onAccount, persist,
+  palette: p, theme, data, panel, reducedMotion, prefs, scale, gap,
+  setPanel, onOpenList, onSettings, persist,
 }: {
-  palette: Palette; theme: ThemeId; choice: ThemeChoice; data: AppData;
-  panel: 'tema' | 'finalizadas' | null; reducedMotion: boolean;
-  setPanel: (v: 'tema' | 'finalizadas' | null) => void;
-  onChoice: (c: ThemeChoice) => void; onOpenList: (id: string) => void;
-  onAccount: () => void; persist: (d: AppData) => void;
+  palette: Palette; theme: ThemeId; data: AppData;
+  panel: 'finalizadas' | null; reducedMotion: boolean;
+  prefs: Prefs; scale: number; gap: number;
+  setPanel: (v: 'finalizadas' | null) => void;
+  onOpenList: (id: string) => void;
+  onSettings: () => void; persist: (d: AppData) => void;
 }) {
   const [newName, setNewName] = useState('');
   const [search, setSearch] = useState('');
@@ -545,7 +619,7 @@ function HomeScreen({
   const finished = data.lists.filter((l) => l.finishedAt)
     .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
   const totalOpen = openAll.reduce((s, l) => s + listTotal(l), 0);
-  const toggle = (v: 'tema' | 'finalizadas') => setPanel(panel === v ? null : v);
+  const toggleFinished = () => setPanel(panel === 'finalizadas' ? null : 'finalizadas');
   const createList = () => {
     const name = newName.trim(); if (!name) return;
     const list: ShopList = {
@@ -556,12 +630,12 @@ function HomeScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      {/* cabeçalho: título à esquerda, conta à direita, nada competindo */}
+    <ScrollView contentContainerStyle={[styles.page, { gap }]} keyboardShouldPersistTaps="handled">
+      {/* cabeçalho: título à esquerda, engrenagem de configurações à direita */}
       <View style={styles.headerRow}>
         <View style={styles.flex}>
           <View style={styles.titleRow}>
-            <Text style={[styles.h1, { color: p.ink }]}>Minhas listas</Text>
+            <Text style={[styles.h1, { color: p.ink, fontSize: 25 * scale }]}>Minhas listas</Text>
             <BetaBadge palette={p} />
           </View>
           <Text style={[styles.note, { color: p.mut }]}>
@@ -570,64 +644,30 @@ function HomeScreen({
           </Text>
         </View>
         <Pressable
-          onPress={onAccount}
+          onPress={onSettings}
           accessibilityRole="button"
-          accessibilityLabel="Conta e configurações"
+          accessibilityLabel="Configurações"
           style={({ pressed }) => [styles.backBtn, {
             backgroundColor: p.card, borderColor: p.line, opacity: pressed ? 0.75 : 1,
           }]}>
-          <Icon name="gear" color={p.mut} size={21} />
+          <Icon name="gear" color={p.ink} size={23} />
         </Pressable>
       </View>
 
       <View style={styles.greetingRow}>
         <Icon name={themeIconName(theme)} color={p.accent} size={18} />
-        <AnimatedGreeting text={greetingFor(theme)} color={p.ink} />
+        <AnimatedGreeting text={greetingFor(theme)} color={p.ink} animated={prefs.greetingAnimation} />
         <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>
           · Tema {THEME_LIST.find((t) => t.id === theme)?.name ?? ''} ativo
         </Text>
       </View>
 
-      {/* Tema e Finalizadas lado a lado, mesmo tamanho */}
-      <View style={styles.controlsRow}>
-        <TopControl label="Tema" icon={themeIconName(theme)} open={panel === 'tema'}
-          palette={p} reducedMotion={reducedMotion} onPress={() => toggle('tema')} />
+      {/* Finalizadas: controle único, painel logo abaixo sem saltinho.
+          A escolha de tema mora em Configurações > Personalização. */}
+      <View>
         <TopControl label="Finalizadas" icon="checkCircle" badge={finished.length}
           open={panel === 'finalizadas'} palette={p} reducedMotion={reducedMotion}
-          onPress={() => toggle('finalizadas')} />
-      </View>
-
-      <ExpandPanel open={panel === 'tema'} reducedMotion={reducedMotion}>
-        <View style={[styles.panel, styles.panelBelow, { backgroundColor: p.card, borderColor: p.line }]}>
-          <Text style={[styles.section, { color: p.ink }]}>Escolher tema</Text>
-          <View style={styles.themeGrid}>
-            {THEME_LIST.map((t) => {
-              const active = choice === t.id;
-              return (
-                <Pressable key={t.id} onPress={() => onChoice(t.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Tema ${t.name}${active ? ', selecionado' : ''}`}
-                  style={({ pressed }) => [styles.themeChip, {
-                    backgroundColor: active ? p.accent : p.soft,
-                    borderColor: active ? p.accent : p.line,
-                    opacity: pressed ? 0.8 : 1,
-                  }]}>
-                  <Icon name={themeIconName(t.id)} size={19}
-                    color={active ? p.onAccent : p.accentDark} />
-                  <Text style={{
-                    color: active ? p.onAccent : p.ink, fontWeight: '700', fontSize: 13.5,
-                  }} numberOfLines={1}>{t.name}</Text>
-                  {active && <Icon name="check" size={16} color={p.onAccent} />}
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={[styles.note, { color: p.mut }]}>
-            No Padrão, o tema segue sozinho a festividade mais próxima.
-          </Text>
-        </View>
-      </ExpandPanel>
-
+          onPress={toggleFinished} />
       <ExpandPanel open={panel === 'finalizadas'} reducedMotion={reducedMotion}>
         <View style={[styles.panel, styles.panelBelow, { backgroundColor: p.card, borderColor: p.line }]}>
           <Text style={[styles.section, { color: p.ink }]}>Compras finalizadas</Text>
@@ -677,7 +717,8 @@ function HomeScreen({
             </>
           )}
         </View>
-      </ExpandPanel>
+        </ExpandPanel>
+      </View>
 
       {/* nova lista: uma ação principal, bem separada do resto */}
       <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
@@ -789,15 +830,17 @@ function HomeScreen({
 
 // ---------- dentro de uma lista ----------
 function ListScreen({
-  palette: p, list, data, reducedMotion, onBack, onChange, onDelete, onScanner,
+  palette: p, list, data, reducedMotion, prefs, scale, gap,
+  onBack, onChange, onDelete, onScanner,
 }: {
   palette: Palette; list: ShopList; data: AppData; reducedMotion: boolean;
+  prefs: Prefs; scale: number; gap: number;
   onBack: () => void;
   onChange: (fn: (l: ShopList) => ShopList) => void;
   onDelete: () => void; onScanner: () => void;
 }) {
   const readOnly = !!list.finishedAt;
-  const [sort, setSort] = useState<SortMode>('added');
+  const [sort, setSort] = useState<SortMode>(prefs.defaultSort);
   const [name, setName] = useState('');
   const [priceText, setPriceText] = useState('');
   const [qty, setQty] = useState(1);
@@ -810,7 +853,8 @@ function ListScreen({
   const [listName, setListName] = useState(list.name);
   const items = useMemo(() => sortItems(list.items, sort), [list.items, sort]);
   const suggestions = useMemo(
-    () => (editing ? [] : itemSuggestions(data, name)), [data, name, editing]);
+    () => (editing || !prefs.suggestions ? [] : itemSuggestions(data, name)),
+    [data, name, editing, prefs.suggestions]);
   const boughtCount = list.items.filter((i) => i.bought).length;
   const progress = list.items.length ? boughtCount / list.items.length : 0;
   const progressAnim = useRef(new Animated.Value(progress)).current;
@@ -852,7 +896,7 @@ function ListScreen({
 
   return (
     <View style={styles.fill}>
-      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 128 }]}
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 128, gap }]}
         keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <BackButton palette={p} onPress={onBack} />
@@ -878,7 +922,7 @@ function ListScreen({
               <Pressable disabled={readOnly}
                 onPress={() => { setListName(list.name); setRenaming(true); }}>
                 <View style={styles.titleRow}>
-                  <Text style={[styles.h1, styles.flex, { color: p.ink }]} numberOfLines={1}>
+                  <Text style={[styles.h1, styles.flex, { color: p.ink, fontSize: 25 * scale }]} numberOfLines={1}>
                     {list.name}
                   </Text>
                   <BetaBadge palette={p} />
@@ -938,7 +982,9 @@ function ListScreen({
                   Escanear etiqueta
                 </Text>
                 <Text style={{ color: p.onAccent, fontSize: 13, opacity: 0.88 }}>
-                  Aponte para a etiqueta da prateleira e confira
+                  {prefs.autoCapture
+                    ? 'Aponte: ele identifica, captura e repete sozinho'
+                    : 'Aponte para a etiqueta da prateleira e confira'}
                 </Text>
               </View>
               <Icon name="chevronRight" color={p.onAccent} size={20} />
@@ -1073,9 +1119,12 @@ function ListScreen({
             style={[styles.itemCard, { backgroundColor: p.card, borderColor: p.line }]}>
             <Pressable
               disabled={readOnly}
-              onPress={() => onChange((l) => ({
-                ...l, items: l.items.map((x) => x.id === i.id ? { ...x, bought: !x.bought } : x),
-              }))}
+              onPress={() => {
+                if (prefs.vibration) Vibration.vibrate(25);
+                onChange((l) => ({
+                  ...l, items: l.items.map((x) => x.id === i.id ? { ...x, bought: !x.bought } : x),
+                }));
+              }}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: i.bought }}
               accessibilityLabel={`${i.name}${i.bought ? ', no carrinho' : ''}`}
@@ -1121,7 +1170,10 @@ function ListScreen({
 
         {!readOnly ? (
           <Pressable
-            onPress={() => setConfirmFinish(true)}
+            onPress={() => {
+              if (prefs.confirmFinish) setConfirmFinish(true);
+              else { onChange((l) => ({ ...l, finishedAt: Date.now() })); onBack(); }
+            }}
             accessibilityRole="button" accessibilityLabel="Finalizar compra"
             style={({ pressed }) => [styles.primary, styles.full, styles.actionBtn, {
               backgroundColor: p.gold, opacity: pressed ? 0.85 : 1,
@@ -1191,102 +1243,565 @@ function ListScreen({
   );
 }
 
-// ---------- conta ----------
-function AccountScreen({
-  palette: p, user, onBack, onShowWhatsNew, onDeleted,
+// ---------- configurações (engrenagem) ----------
+// Menu organizado: Personalização (aba própria, por classes),
+// Perfil e conta, Informações do aplicativo. A escolha de temas
+// mora aqui, em Personalização > Aparência.
+function Segmented<T extends string>({
+  options, value, palette: p, onChange,
 }: {
-  palette: Palette; user: CloudUser; onBack: () => void;
-  onShowWhatsNew: () => void; onDeleted: () => void;
+  options: { value: T; label: string }[]; value: T; palette: Palette;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={[styles.segmented, { backgroundColor: p.soft, borderColor: p.line }]}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => onChange(o.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={o.label}
+            style={({ pressed }) => [styles.segment, {
+              backgroundColor: active ? p.accent : 'transparent',
+              opacity: pressed ? 0.8 : 1,
+            }]}>
+            <Text style={{
+              color: active ? p.onAccent : p.ink,
+              fontWeight: active ? '800' : '600', fontSize: 13,
+            }} numberOfLines={1}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function PrefSwitch({
+  icon, title, subtitle, value, palette: p, onChange,
+}: {
+  icon: IconName; title: string; subtitle: string; value: boolean;
+  palette: Palette; onChange: (v: boolean) => void;
+}) {
+  return (
+    <View style={styles.prefRow}>
+      <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+        <Icon name={icon} color={p.accentDark} size={20} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.prefTitle, { color: p.ink }]}>{title}</Text>
+        <Text style={[styles.note, { color: p.mut }]}>{subtitle}</Text>
+      </View>
+      <Switch
+        value={value} onValueChange={onChange}
+        accessibilityLabel={title}
+        trackColor={{ false: p.line, true: p.accent }}
+        thumbColor="#ffffff"
+      />
+    </View>
+  );
+}
+
+function PrefChoice<T extends string>({
+  icon, title, subtitle, options, value, palette: p, onChange,
+}: {
+  icon: IconName; title: string; subtitle: string;
+  options: { value: T; label: string }[]; value: T; palette: Palette;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={styles.prefBlock}>
+      <View style={styles.row}>
+        <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+          <Icon name={icon} color={p.accentDark} size={20} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.prefTitle, { color: p.ink }]}>{title}</Text>
+          <Text style={[styles.note, { color: p.mut }]}>{subtitle}</Text>
+        </View>
+      </View>
+      <Segmented options={options} value={value} palette={p} onChange={onChange} />
+    </View>
+  );
+}
+
+function PrefClass({
+  id, icon, title, subtitle, open, palette: p, reducedMotion, onToggle, children,
+}: {
+  id: string; icon: IconName; title: string; subtitle: string; open: boolean;
+  palette: Palette; reducedMotion: boolean; onToggle: (id: string) => void;
+  children: React.ReactNode;
+}) {
+  const rot = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    rot.stopAnimation();
+    Animated.timing(rot, {
+      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 460,
+      easing: EASE, useNativeDriver: true,
+    }).start();
+  }, [open, reducedMotion, rot]);
+  const rotate = rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  return (
+    <View>
+      <Pressable
+        onPress={() => onToggle(id)}
+        accessibilityRole="button"
+        accessibilityLabel={`${title}${open ? ', aberto' : ', fechado'}`}
+        style={({ pressed }) => [styles.classHeader, {
+          backgroundColor: p.card, borderColor: open ? p.accent : p.line,
+          opacity: pressed ? 0.85 : 1,
+        }]}>
+        <View style={[styles.squircle, { backgroundColor: p.accent }]}>
+          <Icon name={icon} color={p.onAccent} size={21} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.prefTitle, { color: p.ink }]}>{title}</Text>
+          <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>{subtitle}</Text>
+        </View>
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <Icon name="chevronDown" color={p.mut} size={18} />
+        </Animated.View>
+      </Pressable>
+      <ExpandPanel open={open} reducedMotion={reducedMotion}>
+        <View style={[styles.panel, styles.classBody, {
+          backgroundColor: p.card, borderColor: p.line,
+        }]}>
+          {children}
+        </View>
+      </ExpandPanel>
+    </View>
+  );
+}
+
+const ACCENT_DOTS: { value: AccentChoice; label: string; dot: string }[] = [
+  { value: 'tema', label: 'Do tema', dot: '#14663c' },
+  { value: 'verde', label: 'Verde', dot: '#2e7d32' },
+  { value: 'azul', label: 'Azul', dot: '#1565c0' },
+  { value: 'roxo', label: 'Roxo', dot: '#6a3fb5' },
+  { value: 'laranja', label: 'Laranja', dot: '#c25e10' },
+  { value: 'rosa', label: 'Rosa', dot: '#b0307a' },
+];
+
+function SettingsScreen({
+  palette: p, user, page, setPage, theme, choice, prefs, reducedMotion,
+  scale, gap, onChoice, onPrefs, onBack, onShowWhatsNew, onDeleted,
+}: {
+  palette: Palette; user: CloudUser; page: SettingsPage;
+  setPage: (v: SettingsPage) => void;
+  theme: ThemeId; choice: ThemeChoice; prefs: Prefs; reducedMotion: boolean;
+  scale: number; gap: number;
+  onChoice: (c: ThemeChoice) => void; onPrefs: (patch: Partial<Prefs>) => void;
+  onBack: () => void; onShowWhatsNew: () => void; onDeleted: () => void;
 }) {
   const [confirmOut, setConfirmOut] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const [msg, setMsg] = useState('');
+  const [openClass, setOpenClass] = useState<string | null>('aparencia');
+  const toggleClass = (id: string) => setOpenClass(openClass === id ? null : id);
   const initials = (user.displayName || user.email || '?')
     .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+
+  const titles: Record<SettingsPage, { title: string; subtitle: string }> = {
+    menu: { title: 'Configurações', subtitle: 'Personalização, conta e informações' },
+    perfil: { title: 'Perfil e conta', subtitle: 'Sua conta e seus dados na nuvem' },
+    personalizacao: { title: 'Personalização', subtitle: 'Tema, fundo, animações e uso, do seu jeito' },
+    info: { title: 'Informações', subtitle: 'Versão, segurança e novidades' },
+  };
+  const head = titles[page];
+
+  const menuRow = (
+    icon: IconName, title: string, subtitle: string, target: SettingsPage,
+  ) => (
+    <Pressable
+      onPress={() => setPage(target)}
+      accessibilityRole="button" accessibilityLabel={title}
+      style={({ pressed }) => [styles.settingsRow, {
+        backgroundColor: p.card, borderColor: p.line, opacity: pressed ? 0.85 : 1,
+      }]}>
+      <View style={[styles.squircle, { backgroundColor: p.accent }]}>
+        <Icon name={icon} color={p.onAccent} size={21} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={[styles.prefTitle, { color: p.ink }]}>{title}</Text>
+        <Text style={[styles.note, { color: p.mut }]} numberOfLines={2}>{subtitle}</Text>
+      </View>
+      <Icon name="chevronRight" color={p.mut} size={19} />
+    </Pressable>
+  );
+
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <ScrollView contentContainerStyle={[styles.page, { gap }]}>
       <View style={styles.headerRow}>
-        <BackButton palette={p} onPress={onBack} />
+        <BackButton palette={p} onPress={page === 'menu' ? onBack : () => setPage('menu')} />
         <View style={styles.flex}>
           <View style={styles.titleRow}>
-            <Text style={[styles.h1, { color: p.ink }]}>Minha conta</Text>
+            <Text style={[styles.h1, { color: p.ink, fontSize: 25 * scale }]}>{head.title}</Text>
             <BetaBadge palette={p} />
           </View>
-          <Text style={[styles.note, { color: p.mut }]}>Conta e informações do aplicativo</Text>
+          <Text style={[styles.note, { color: p.mut }]}>{head.subtitle}</Text>
+        </View>
+        <View style={[styles.backBtn, { backgroundColor: p.soft, borderColor: p.line }]}>
+          <Icon name="gear" color={p.accentDark} size={23} />
         </View>
       </View>
 
-      <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
-        <View style={styles.row}>
-          <View style={[styles.avatar, { backgroundColor: p.accent }]}>
-            <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 19 }}>{initials}</Text>
+      {page === 'menu' && (
+        <>
+          <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
+            <View style={styles.row}>
+              <View style={[styles.avatar, { backgroundColor: p.accent }]}>
+                <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 19 }}>{initials}</Text>
+              </View>
+              <View style={styles.flex}>
+                <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>
+                  {user.displayName || 'Sem nome'}
+                </Text>
+                <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>
+                  {user.email ?? ''}
+                </Text>
+              </View>
+            </View>
           </View>
-          <View style={styles.flex}>
-            <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>
-              {user.displayName || 'Sem nome'}
+          {menuRow('palette', 'Personalização',
+            'Tema festivo, claro ou escuro, paisagem, animações e captura de etiqueta',
+            'personalizacao')}
+          {menuRow('user', 'Perfil e conta',
+            'Seus dados na nuvem, sair da conta e apagar conta',
+            'perfil')}
+          {menuRow('info', 'Informações do aplicativo',
+            `Versão ${CURRENT_APP_VERSION} beta, segurança e o que mudou`,
+            'info')}
+        </>
+      )}
+
+      {page === 'personalizacao' && (
+        <>
+          <PrefClass id="aparencia" icon="palette" title="Aparência"
+            subtitle="Tema festivo, claro ou escuro e cor de destaque"
+            open={openClass === 'aparencia'} palette={p} reducedMotion={reducedMotion}
+            onToggle={toggleClass}>
+            <View style={styles.prefBlock}>
+              <View style={styles.row}>
+                <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+                  <Icon name={themeIconName(theme)} color={p.accentDark} size={20} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.prefTitle, { color: p.ink }]}>Tema festivo</Text>
+                  <Text style={[styles.note, { color: p.mut }]}>
+                    No Padrão, segue sozinho a festividade mais próxima.
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.themeGrid}>
+                {THEME_LIST.map((t) => {
+                  const active = choice === t.id;
+                  return (
+                    <Pressable key={t.id} onPress={() => onChoice(t.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Tema ${t.name}${active ? ', selecionado' : ''}`}
+                      style={({ pressed }) => [styles.themeChip, {
+                        backgroundColor: active ? p.accent : p.soft,
+                        borderColor: active ? p.accent : p.line,
+                        opacity: pressed ? 0.8 : 1,
+                      }]}>
+                      <Icon name={themeIconName(t.id)} size={19}
+                        color={active ? p.onAccent : p.accentDark} />
+                      <Text style={{
+                        color: active ? p.onAccent : p.ink, fontWeight: '700', fontSize: 13.5,
+                      }} numberOfLines={1}>{t.name}</Text>
+                      {active && <Icon name="check" size={16} color={p.onAccent} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            <PrefChoice<Appearance> icon="moon" title="Claro ou escuro"
+              subtitle="Segue o celular ou fica fixo, como você preferir"
+              options={[
+                { value: 'sistema', label: 'Do celular' },
+                { value: 'claro', label: 'Claro' },
+                { value: 'escuro', label: 'Escuro' },
+              ]}
+              value={prefs.appearance} palette={p}
+              onChange={(v) => onPrefs({ appearance: v })} />
+            <View style={styles.prefBlock}>
+              <View style={styles.row}>
+                <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+                  <Icon name="sparkles" color={p.accentDark} size={20} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.prefTitle, { color: p.ink }]}>Cor de destaque</Text>
+                  <Text style={[styles.note, { color: p.mut }]}>
+                    Botões e destaques: a cor do tema ou uma cor sua
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.themeGrid}>
+                {ACCENT_DOTS.map((a) => {
+                  const active = prefs.accent === a.value;
+                  return (
+                    <Pressable key={a.value} onPress={() => onPrefs({ accent: a.value })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cor ${a.label}${active ? ', selecionada' : ''}`}
+                      style={({ pressed }) => [styles.themeChip, {
+                        backgroundColor: active ? p.accent : p.soft,
+                        borderColor: active ? p.accent : p.line,
+                        opacity: pressed ? 0.8 : 1,
+                      }]}>
+                      <View style={[styles.accentDot, {
+                        backgroundColor: a.dot, borderColor: active ? p.onAccent : p.card,
+                      }]} />
+                      <Text style={{
+                        color: active ? p.onAccent : p.ink, fontWeight: '700', fontSize: 13.5,
+                      }} numberOfLines={1}>{a.label}</Text>
+                      {active && <Icon name="check" size={16} color={p.onAccent} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </PrefClass>
+
+          <PrefClass id="fundo" icon="eye" title="Fundo e animações"
+            subtitle="Paisagem animada, saudação e movimento da tela"
+            open={openClass === 'fundo'} palette={p} reducedMotion={reducedMotion}
+            onToggle={toggleClass}>
+            <PrefSwitch icon="tree" title="Paisagem de fundo"
+              subtitle="O desenho animado do tema atrás das telas"
+              value={prefs.scenery} palette={p}
+              onChange={(v) => onPrefs({ scenery: v })} />
+            <PrefSwitch icon="sparkles" title="Animação da paisagem"
+              subtitle="Neve, fogos e movimento conforme o tema"
+              value={prefs.sceneryAnimation} palette={p}
+              onChange={(v) => onPrefs({ sceneryAnimation: v })} />
+            <PrefChoice<Intensity> icon="eye" title="Intensidade do fundo"
+              subtitle="O quanto a paisagem aparece atrás do conteúdo"
+              options={[
+                { value: 'suave', label: 'Suave' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'viva', label: 'Viva' },
+              ]}
+              value={prefs.sceneryIntensity} palette={p}
+              onChange={(v) => onPrefs({ sceneryIntensity: v })} />
+            <PrefChoice<UiAnimations> icon="sliders" title="Animações da tela"
+              subtitle="Painéis abrindo, telas entrando e progresso"
+              options={[
+                { value: 'completas', label: 'Completas' },
+                { value: 'reduzidas', label: 'Reduzidas' },
+                { value: 'sem', label: 'Sem animação' },
+              ]}
+              value={prefs.uiAnimations} palette={p}
+              onChange={(v) => onPrefs({ uiAnimations: v })} />
+            <PrefSwitch icon="type" title="Saudação animada"
+              subtitle="As letras da saudação na tela inicial se mexendo"
+              value={prefs.greetingAnimation} palette={p}
+              onChange={(v) => onPrefs({ greetingAnimation: v })} />
+          </PrefClass>
+
+          <PrefClass id="tela" icon="rows" title="Tela e leitura"
+            subtitle="Espaçamento e tamanho das letras"
+            open={openClass === 'tela'} palette={p} reducedMotion={reducedMotion}
+            onToggle={toggleClass}>
+            <PrefChoice<Density> icon="rows" title="Espaçamento"
+              subtitle="Mais junto para caber mais, ou mais respiro"
+              options={[
+                { value: 'compacta', label: 'Compacto' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'confortavel', label: 'Confortável' },
+              ]}
+              value={prefs.density} palette={p}
+              onChange={(v) => onPrefs({ density: v })} />
+            <PrefChoice<FontSize> icon="type" title="Tamanho das letras"
+              subtitle="Títulos e textos principais maiores ou menores"
+              options={[
+                { value: 'pequena', label: 'Pequena' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'grande', label: 'Grande' },
+              ]}
+              value={prefs.fontSize} palette={p}
+              onChange={(v) => onPrefs({ fontSize: v })} />
+          </PrefClass>
+
+          <PrefClass id="etiqueta" icon="tag" title="Etiqueta e uso"
+            subtitle="Captura automática, vibração e sugestões"
+            open={openClass === 'etiqueta'} palette={p} reducedMotion={reducedMotion}
+            onToggle={toggleClass}>
+            <PrefSwitch icon="camera" title="Captura automática de etiqueta"
+              subtitle="Identifica sozinho, captura, confirma e repete até você cancelar"
+              value={prefs.autoCapture} palette={p}
+              onChange={(v) => onPrefs({ autoCapture: v })} />
+            <PrefChoice<CaptureSensitivity> icon="sliders" title="Sensibilidade da captura"
+              subtitle="Cuidadosa espera a etiqueta ficar bem firme; rápida captura antes"
+              options={[
+                { value: 'cuidadosa', label: 'Cuidadosa' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'rapida', label: 'Rápida' },
+              ]}
+              value={prefs.captureSensitivity} palette={p}
+              onChange={(v) => onPrefs({ captureSensitivity: v })} />
+            <PrefSwitch icon="vibrate" title="Vibração"
+              subtitle="Um toquezinho ao capturar etiqueta e marcar item"
+              value={prefs.vibration} palette={p}
+              onChange={(v) => onPrefs({ vibration: v })} />
+            <PrefSwitch icon="history" title="Sugestões de itens"
+              subtitle="Sugerir o que você já comprou enquanto digita"
+              value={prefs.suggestions} palette={p}
+              onChange={(v) => onPrefs({ suggestions: v })} />
+          </PrefClass>
+
+          <PrefClass id="compras" icon="cart" title="Compras"
+            subtitle="Ordenação dos itens e confirmações"
+            open={openClass === 'compras'} palette={p} reducedMotion={reducedMotion}
+            onToggle={toggleClass}>
+            <View style={styles.prefBlock}>
+              <View style={styles.row}>
+                <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+                  <Icon name="sort" color={p.accentDark} size={20} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.prefTitle, { color: p.ink }]}>Ordenação padrão</Text>
+                  <Text style={[styles.note, { color: p.mut }]}>
+                    Como os itens abrem ao entrar numa lista
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.themeGrid}>
+                {(Object.keys(SORT_LABELS) as SortMode[]).map((m) => {
+                  const active = prefs.defaultSort === m;
+                  return (
+                    <Pressable key={m} onPress={() => onPrefs({ defaultSort: m })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ordenar por ${SORT_LABELS[m]}${active ? ', selecionado' : ''}`}
+                      style={({ pressed }) => [styles.themeChip, {
+                        backgroundColor: active ? p.accent : p.soft,
+                        borderColor: active ? p.accent : p.line,
+                        opacity: pressed ? 0.8 : 1,
+                      }]}>
+                      <Text style={{
+                        color: active ? p.onAccent : p.ink, fontWeight: '700', fontSize: 13.5,
+                      }} numberOfLines={1}>{SORT_LABELS[m]}</Text>
+                      {active && <Icon name="check" size={16} color={p.onAccent} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            <PrefSwitch icon="checkCircle" title="Confirmar ao finalizar"
+              subtitle="Perguntar antes de fechar a compra"
+              value={prefs.confirmFinish} palette={p}
+              onChange={(v) => onPrefs({ confirmFinish: v })} />
+          </PrefClass>
+
+          <Pressable
+            onPress={() => setConfirmRestore(true)}
+            accessibilityRole="button" accessibilityLabel="Restaurar personalizações padrão"
+            style={({ pressed }) => [styles.primary, styles.full, styles.actionBtn, {
+              backgroundColor: p.card, borderWidth: 1, borderColor: p.line,
+              opacity: pressed ? 0.8 : 1,
+            }]}>
+            <Icon name="restore" color={p.accentDark} size={19} />
+            <Text style={{ color: p.ink, fontWeight: '800' }}>
+              Restaurar personalizações padrão
             </Text>
-            <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>
-              {user.email ?? ''}
+          </Pressable>
+        </>
+      )}
+
+      {page === 'perfil' && (
+        <>
+          <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
+            <View style={styles.row}>
+              <View style={[styles.avatar, { backgroundColor: p.accent }]}>
+                <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 19 }}>{initials}</Text>
+              </View>
+              <View style={styles.flex}>
+                <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>
+                  {user.displayName || 'Sem nome'}
+                </Text>
+                <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>
+                  {user.email ?? ''}
+                </Text>
+              </View>
+            </View>
+            <View style={[styles.summaryStrip, { backgroundColor: p.soft }]}>
+              <Icon name="checkCircle" color={p.accentDark} size={19} />
+              <Text style={[styles.note, styles.flex, { color: p.ink }]}>
+                Suas listas ficam salvas na nuvem, na mesma conta dos outros
+                aplicativos. A sessão fica lembrada neste aparelho.
+              </Text>
+            </View>
+          </View>
+
+          {!!msg && <Text style={[styles.note, { color: p.danger }]}>{msg}</Text>}
+
+          <Pressable
+            onPress={() => setConfirmOut(true)}
+            accessibilityRole="button" accessibilityLabel="Sair da conta"
+            style={({ pressed }) => [styles.primary, styles.full, styles.actionBtn, {
+              backgroundColor: p.accent, opacity: pressed ? 0.85 : 1,
+            }]}>
+            <Icon name="user" color={p.onAccent} size={19} />
+            <Text style={{ color: p.onAccent, fontWeight: '800', fontSize: 15.5 }}>Sair da conta</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setConfirmDelete(true)}
+            accessibilityRole="button" accessibilityLabel="Apagar minha conta e minhas listas"
+            style={({ pressed }) => [styles.dangerLink, { opacity: pressed ? 0.65 : 1 }]}>
+            <Icon name="trash" color={p.danger} size={16} />
+            <Text style={{ color: p.danger, fontWeight: '700' }}>
+              Apagar minha conta e minhas listas
+            </Text>
+          </Pressable>
+        </>
+      )}
+
+      {page === 'info' && (
+        <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
+          <View style={styles.row}>
+            <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+              <Icon name="info" color={p.accentDark} size={20} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={[styles.listName, { color: p.ink }]}>Lista de Compras</Text>
+              <Text style={[styles.note, { color: p.mut }]}>
+                Versão {CURRENT_APP_VERSION} (beta, até a versão estável ser aprovada).
+                Atualizações aparecem no card de nova versão ao abrir o aplicativo.
+              </Text>
+            </View>
+          </View>
+          <View style={[styles.summaryStrip, { backgroundColor: p.soft }]}>
+            <Icon name="lock" color={p.accentDark} size={19} />
+            <Text style={[styles.note, styles.flex, { color: p.ink }]}>
+              Login oficial com Google ou e-mail. Suas listas ficam na sua
+              conta e só você acessa. A foto da etiqueta é lida na hora e
+              descartada, sem ir para a galeria.
             </Text>
           </View>
+          <Pressable
+            onPress={onShowWhatsNew}
+            accessibilityRole="button" accessibilityLabel="Ver o que mudou"
+            style={({ pressed }) => [styles.menuRow, {
+              borderColor: p.line, opacity: pressed ? 0.75 : 1,
+            }]}>
+            <Icon name="sparkles" color={p.accentDark} size={19} />
+            <Text style={[styles.flex, { color: p.ink, fontWeight: '700' }]}>Ver o que mudou</Text>
+            <Icon name="chevronRight" color={p.mut} size={18} />
+          </Pressable>
         </View>
-        <View style={[styles.summaryStrip, { backgroundColor: p.soft }]}>
-          <Icon name="checkCircle" color={p.accentDark} size={19} />
-          <Text style={[styles.note, styles.flex, { color: p.ink }]}>
-            Suas listas ficam salvas na nuvem, na mesma conta dos outros
-            aplicativos. A sessão fica lembrada neste aparelho.
-          </Text>
-        </View>
-      </View>
+      )}
 
-      <Text style={[styles.sectionLabel, { color: p.mut }]}>APLICATIVO</Text>
-      <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
-        <View style={styles.row}>
-          <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
-            <Icon name="info" color={p.accentDark} size={20} />
-          </View>
-          <View style={styles.flex}>
-            <Text style={[styles.listName, { color: p.ink }]}>Lista de Compras</Text>
-            <Text style={[styles.note, { color: p.mut }]}>
-              Versão {CURRENT_APP_VERSION} (beta, até a versão estável ser aprovada).
-              Atualizações aparecem no card de nova versão ao abrir o aplicativo.
-            </Text>
-          </View>
-        </View>
-        <Pressable
-          onPress={onShowWhatsNew}
-          accessibilityRole="button" accessibilityLabel="Ver o que mudou"
-          style={({ pressed }) => [styles.menuRow, {
-            borderColor: p.line, opacity: pressed ? 0.75 : 1,
-          }]}>
-          <Icon name="sparkles" color={p.accentDark} size={19} />
-          <Text style={[styles.flex, { color: p.ink, fontWeight: '700' }]}>Ver o que mudou</Text>
-          <Icon name="chevronRight" color={p.mut} size={18} />
-        </Pressable>
-      </View>
-
-      {!!msg && <Text style={[styles.note, { color: p.danger }]}>{msg}</Text>}
-
-      <Pressable
-        onPress={() => setConfirmOut(true)}
-        accessibilityRole="button" accessibilityLabel="Sair da conta"
-        style={({ pressed }) => [styles.primary, styles.full, styles.actionBtn, {
-          backgroundColor: p.accent, opacity: pressed ? 0.85 : 1,
-        }]}>
-        <Icon name="user" color={p.onAccent} size={19} />
-        <Text style={{ color: p.onAccent, fontWeight: '800', fontSize: 15.5 }}>Sair da conta</Text>
-      </Pressable>
-
-      <Pressable
-        onPress={() => setConfirmDelete(true)}
-        accessibilityRole="button" accessibilityLabel="Apagar minha conta e minhas listas"
-        style={({ pressed }) => [styles.dangerLink, { opacity: pressed ? 0.65 : 1 }]}>
-        <Icon name="trash" color={p.danger} size={16} />
-        <Text style={{ color: p.danger, fontWeight: '700' }}>
-          Apagar minha conta e minhas listas
-        </Text>
-      </Pressable>
-
+      <ConfirmModal visible={confirmRestore} palette={p}
+        title="Restaurar personalizações?"
+        message="Tema, fundo, animações e o resto voltam ao padrão. Suas listas e sua conta não mudam."
+        confirmLabel="Restaurar"
+        onCancel={() => setConfirmRestore(false)}
+        onConfirm={() => {
+          setConfirmRestore(false);
+          onPrefs({ ...DEFAULT_PREFS });
+          onChoice('automatico');
+        }} />
       <ConfirmModal visible={confirmOut} palette={p}
         title="Sair da conta?"
         message="Suas listas continuam salvas na nuvem. Você pode entrar de novo quando quiser."
@@ -1499,6 +2014,30 @@ const styles = StyleSheet.create({
   dangerLink: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8, minHeight: 48,
+  },
+  sceneryWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  settingsRow: {
+    borderWidth: 1, borderRadius: 20, padding: 15, minHeight: 76,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  classHeader: {
+    borderWidth: 1, borderRadius: 20, padding: 14, minHeight: 72,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  classBody: { marginTop: 10, gap: 16 },
+  prefRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54 },
+  prefBlock: { gap: 10 },
+  prefTitle: { fontSize: 15.5, fontWeight: '800' },
+  segmented: {
+    borderWidth: 1, borderRadius: 14, padding: 4,
+    flexDirection: 'row', gap: 4,
+  },
+  segment: {
+    flex: 1, minHeight: 42, borderRadius: 11,
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6,
+  },
+  accentDot: {
+    width: 18, height: 18, borderRadius: 9, borderWidth: 2,
   },
   modalDim: {
     flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center',

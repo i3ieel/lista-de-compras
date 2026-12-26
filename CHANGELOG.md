@@ -1,5 +1,37 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.4 (2026-12-26) — etiqueta automática e Personalização
+
+### Novo
+- Captura de etiqueta automática: a câmera identifica a etiqueta
+  sozinha e captura quando a leitura fica estável (mesmo nome e
+  preço em leituras seguidas, sem capturar borrado nem a mesma
+  etiqueta duas vezes), além do botão manual de fotografar.
+  Confirmar nome/preço, escolher a quantidade, salvar e voltar
+  automaticamente para capturar a próxima, repetindo até o usuário
+  cancelar manualmente. Contador da sessão, lanterna, correção
+  manual e preenchimento manual continuam; foto descartada, nunca
+  na galeria. Sem código de barras.
+- Configurações (engrenagem) com aba própria de Personalização,
+  organizada por classes: Aparência (tema festivo, claro/escuro/do
+  celular, cor de destaque), Fundo e animações (paisagem,
+  animação, intensidade, animações da tela, saudação), Tela e
+  leitura (espaçamento, tamanho das letras), Etiqueta e uso
+  (captura automática, sensibilidade, vibração, sugestões) e
+  Compras (ordenação padrão, confirmar ao finalizar), com
+  restaurar padrões. Tudo salvo no aparelho.
+- Menu de Configurações organizado: Personalização, Perfil e
+  conta e Informações do aplicativo, cada um na sua página.
+
+### Melhorado
+- Animações de expansão corrigidas: painéis que expandem e
+  retraem sem o saltinho ao voltar à posição original (o painel
+  não desmonta mais ao fechar; altura animada em pixels).
+- Escolha de temas saiu da tela inicial para Configurações >
+  Personalização; Finalizadas continua na tela inicial.
+- Ícone de configurações é uma engrenagem de verdade.
+- Dados, conta e login da beta.3 preservados.
+
 ## 0.1.0-beta.3 (2026-12-26) — interfaces reorganizadas
 
 ### Melhorado

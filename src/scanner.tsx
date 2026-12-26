@@ -1,9 +1,10 @@
-// Escanear etiqueta: fotografa a etiqueta da prateleira, lê
-// nome/preço/unidade com OCR no próprio aparelho (ML Kit), a foto é
-// apagada em seguida (não vai para a galeria) e o usuário confirma
-// nome, preço e quantidade, corrigindo o que precisar. Se a leitura
-// falhar, os campos manuais já vêm abertos. Depois de adicionar, dá
-// para escanear outra etiqueta sem sair da tela.
+// Escanear etiqueta: a câmera identifica a etiqueta sozinha e captura
+// automaticamente quando a leitura fica estável (mesmo nome/preço em
+// leituras seguidas), além do botão manual. Depois de confirmar o
+// item e a quantidade e salvar, volta sozinha para capturar a
+// próxima, repetindo até o usuário cancelar manualmente. A foto é
+// apagada em seguida (não vai para a galeria). Se a leitura falhar,
+// dá para preencher na mão.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, TextInput, Vibration, View,
@@ -14,6 +15,7 @@ import {
   Item, detectUnit, fmtBRL, parseLabelText, parseMoney, uid,
 } from './lib';
 import type { Palette } from './theme';
+import type { CaptureSensitivity } from './prefs';
 import { Icon } from './icons';
 
 interface Draft {
@@ -21,10 +23,24 @@ interface Draft {
   note: string;
 }
 
+const normKey = (name: string, price: number | null) =>
+  `${name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${price ?? ''}`;
+
+// Quantas leituras iguais seguidas para capturar sozinho, e de quanto
+// em quanto tempo tenta ler, conforme a sensibilidade escolhida.
+const SENSITIVITY: Record<CaptureSensitivity, { stable: number; intervalMs: number }> = {
+  cuidadosa: { stable: 3, intervalMs: 1100 },
+  normal: { stable: 2, intervalMs: 900 },
+  rapida: { stable: 2, intervalMs: 600 },
+};
+
 export function LabelScannerScreen({
-  palette, onAdd, onClose,
+  palette, autoCapture, sensitivity, vibration, onAdd, onClose,
 }: {
   palette: Palette;
+  autoCapture: boolean;
+  sensitivity: CaptureSensitivity;
+  vibration: boolean;
   onAdd: (item: Item) => void;
   onClose: () => void;
 }) {
@@ -35,8 +51,17 @@ export function LabelScannerScreen({
   const [addedName, setAddedName] = useState('');
   const [sessionCount, setSessionCount] = useState(0);
   const [error, setError] = useState('');
+  const [detected, setDetected] = useState(false); // etiqueta candidata no quadro
   const cameraRef = useRef<CameraView | null>(null);
   const p = palette;
+
+  // Estado do laço automático (refs: não re-renderiza a cada leitura).
+  const scanningRef = useRef(false); // uma leitura em andamento
+  const candidateRef = useRef<{ key: string; hits: number }>({ key: '', hits: 0 });
+  const lastSavedKeyRef = useRef(''); // não recapturar a mesma etiqueta
+  const draftRef = useRef<Draft | null>(null);
+  draftRef.current = draft;
+  const closedRef = useRef(false);
 
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) {
@@ -45,14 +70,18 @@ export function LabelScannerScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [permission?.granted]);
 
-  const takeLabelPhoto = useCallback(async () => {
-    if (busy || draft || !cameraRef.current) return;
-    setBusy(true); setError(''); setAddedName('');
-    let uri: string | undefined;
+  const buzz = useCallback((ms: number) => {
+    if (vibration) Vibration.vibrate(ms);
+  }, [vibration]);
+
+  /** Fotografa uma vez, lê com OCR no aparelho e apaga a foto. */
+  const readOnce = useCallback(async (quality: number) => {
+    const photo = await cameraRef.current?.takePictureAsync({
+      quality, shutterSound: false,
+    });
+    const uri = photo?.uri;
+    if (!uri) throw new Error('no-photo');
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.7 });
-      uri = photo?.uri;
-      if (!uri) throw new Error('no-photo');
       let text = '';
       try {
         // OCR no aparelho; módulo nativo ausente cai no manual.
@@ -61,23 +90,101 @@ export function LabelScannerScreen({
         const result = await TextRecognition.recognize(uri);
         text = String(result?.text ?? '');
       } catch { text = ''; }
-      const hit = parseLabelText(text);
-      Vibration.vibrate(60);
-      setDraft({
-        name: hit.name, size: hit.size, unit: hit.unit, qty: 1,
-        priceText: hit.price != null ? hit.price.toFixed(2).replace('.', ',') : '',
-        note: hit.name || hit.price != null
-          ? 'Li a etiqueta. Confira nome, preço e quantidade.'
-          : 'Não consegui ler a etiqueta. Preencha os campos abaixo.',
-      });
+      return parseLabelText(text);
+    } finally {
+      // A foto é descartada: nunca vai para a galeria.
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  }, []);
+
+  const openDraft = useCallback((hit: ReturnType<typeof parseLabelText>, auto: boolean) => {
+    buzz(60);
+    setDetected(false);
+    candidateRef.current = { key: '', hits: 0 };
+    setDraft({
+      name: hit.name, size: hit.size, unit: hit.unit, qty: 1,
+      priceText: hit.price != null ? hit.price.toFixed(2).replace('.', ',') : '',
+      note: hit.name || hit.price != null
+        ? (auto
+          ? 'Identifiquei a etiqueta sozinho. Confira nome, preço e quantidade.'
+          : 'Li a etiqueta. Confira nome, preço e quantidade.')
+        : 'Não consegui ler a etiqueta. Preencha os campos abaixo.',
+    });
+  }, [buzz]);
+
+  // Botão manual: captura na hora, mesmo se a leitura vier incompleta.
+  const takeLabelPhoto = useCallback(async () => {
+    if (busy || draftRef.current || !cameraRef.current) return;
+    setBusy(true); setError(''); setAddedName('');
+    try {
+      const hit = await readOnce(0.7);
+      openDraft(hit, false);
     } catch {
       setError('Não consegui fotografar agora. Tente de novo.');
     } finally {
-      // A foto é descartada: nunca vai para a galeria.
-      if (uri) FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
       setBusy(false);
     }
-  }, [busy, draft]);
+  }, [busy, readOnce, openDraft]);
+
+  // Laço automático: lê de tempos em tempos; só captura sozinho
+  // quando nome+preço se repetem estáveis (etiqueta firme e legível),
+  // sem capturar borrado nem a mesma etiqueta duas vezes seguidas.
+  useEffect(() => {
+    if (!autoCapture || !permission?.granted) return;
+    closedRef.current = false;
+    const { stable, intervalMs } = SENSITIVITY[sensitivity];
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async () => {
+      if (!alive || closedRef.current) return;
+      if (!draftRef.current && !scanningRef.current && cameraRef.current) {
+        scanningRef.current = true;
+        try {
+          const hit = await readOnce(0.5);
+          if (!alive || closedRef.current || draftRef.current) return;
+          const usable = !!hit.name && hit.price != null && hit.price > 0;
+          if (!usable) {
+            // Saiu do quadro: rearma até para a etiqueta recém-salva.
+            candidateRef.current = { key: '', hits: 0 };
+            lastSavedKeyRef.current = '';
+            setDetected(false);
+          } else {
+            const key = normKey(hit.name, hit.price);
+            if (key === lastSavedKeyRef.current) {
+              // Mesma etiqueta que acabou de salvar: espera sair do quadro.
+              setDetected(false);
+            } else {
+              const cand = candidateRef.current;
+              const hits = cand.key === key ? cand.hits + 1 : 1;
+              candidateRef.current = { key, hits };
+              setDetected(true);
+              if (hits >= stable) {
+                setAddedName('');
+                openDraft(hit, true);
+              }
+            }
+          }
+        } catch {
+          // Leitura falhou (movimento, foco): tenta de novo no próximo ciclo.
+        } finally {
+          scanningRef.current = false;
+        }
+      }
+      if (alive && !closedRef.current) timer = setTimeout(tick, intervalMs);
+    };
+    timer = setTimeout(tick, 650);
+    return () => {
+      alive = false;
+      closedRef.current = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [autoCapture, sensitivity, permission?.granted, readOnce, openDraft]);
+
+  const cancelAll = useCallback(() => {
+    closedRef.current = true;
+    onClose();
+  }, [onClose]);
 
   const confirmDraft = () => {
     if (!draft) return;
@@ -90,10 +197,14 @@ export function LabelScannerScreen({
       id: uid(), name, price, qty: Math.max(1, draft.qty),
       size: det.size, unit: det.unit, bought: false, createdAt: Date.now(),
     });
-    Vibration.vibrate(40);
+    buzz(40);
     setSessionCount((c) => c + 1);
     setAddedName(name);
+    // Não recapturar a mesma etiqueta: só rearma quando ela sair do quadro.
+    lastSavedKeyRef.current = normKey(name, price);
+    candidateRef.current = { key: '', hits: 0 };
     setDraft(null); setError('');
+    // Volta sozinho para capturar a próxima (laço automático ou botão).
   };
 
   if (!permission) {
@@ -119,13 +230,14 @@ export function LabelScannerScreen({
           onPress={() => requestPermission().catch(() => {})}>
           <Text style={{ color: p.onAccent, fontWeight: '700' }}>Permitir câmera</Text>
         </Pressable>
-        <Pressable onPress={onClose} style={styles.ghost}>
+        <Pressable onPress={cancelAll} style={styles.ghost}>
           <Text style={{ color: p.mut }}>Voltar</Text>
         </Pressable>
       </View>
     );
   }
 
+  const cornerColor = detected ? '#57e389' : '#ffffff';
   return (
     <View style={[styles.fill, { backgroundColor: '#000' }]}>
       <CameraView
@@ -135,9 +247,9 @@ export function LabelScannerScreen({
         enableTorch={torch}
       />
       <View style={styles.topBar}>
-        <Pressable onPress={onClose} style={styles.chip} accessibilityLabel="Voltar">
-          <Icon name="back" color="#fff" size={19} />
-          <Text style={styles.chipText}>Voltar</Text>
+        <Pressable onPress={cancelAll} style={styles.chip} accessibilityLabel="Cancelar e voltar">
+          <Icon name="close" color="#fff" size={18} />
+          <Text style={styles.chipText}>Cancelar</Text>
         </Pressable>
         <View style={styles.topTitleWrap}>
           <Icon name="tag" color="#fff" size={19} />
@@ -154,17 +266,24 @@ export function LabelScannerScreen({
       {!draft && (
         <View style={styles.hintBox}>
           <View style={styles.frame}>
-            <View style={[styles.corner, styles.cornerTL]} />
-            <View style={[styles.corner, styles.cornerTR]} />
-            <View style={[styles.corner, styles.cornerBL]} />
-            <View style={[styles.corner, styles.cornerBR]} />
+            <View style={[styles.corner, styles.cornerTL, { borderColor: cornerColor }]} />
+            <View style={[styles.corner, styles.cornerTR, { borderColor: cornerColor }]} />
+            <View style={[styles.corner, styles.cornerBL, { borderColor: cornerColor }]} />
+            <View style={[styles.corner, styles.cornerBR, { borderColor: cornerColor }]} />
           </View>
           <Text style={styles.hint}>
-            {busy ? 'Lendo a etiqueta…' : 'Enquadre a etiqueta e toque em Fotografar'}
+            {busy
+              ? 'Lendo a etiqueta…'
+              : detected
+                ? 'Etiqueta identificada, segurando firme…'
+                : autoCapture
+                  ? 'Aponte para a etiqueta: eu identifico e capturo sozinho'
+                  : 'Enquadre a etiqueta e toque em Fotografar'}
           </Text>
           {!!addedName && (
             <Text style={[styles.hint, { color: '#9fe8b4' }]}>
               ✓ {addedName} entrou na lista
+              {autoCapture ? ' · aponte para a próxima' : ''}
             </Text>
           )}
           {sessionCount > 0 && (
@@ -177,23 +296,38 @@ export function LabelScannerScreen({
             onPress={takeLabelPhoto} disabled={busy}>
             <Icon name="camera" color={p.onAccent} size={20} />
             <Text style={{ color: p.onAccent, fontWeight: '800', fontSize: 15.5 }}>
-              {busy ? 'Lendo a etiqueta…' : addedName ? 'Escanear outra etiqueta' : 'Fotografar etiqueta'}
+              {busy ? 'Lendo a etiqueta…' : 'Fotografar agora'}
             </Text>
           </Pressable>
-          {!!addedName && (
-            <Pressable style={[styles.primary, { backgroundColor: 'rgba(255,255,255,0.16)', alignSelf: 'stretch' }]}
-              onPress={onClose}>
-              <Icon name="checkCircle" color="#fff" size={19} />
-              <Text style={{ color: '#fff', fontWeight: '700' }}>Pronto, voltar para a lista</Text>
+          <View style={[styles.row, { alignSelf: 'stretch' }]}>
+            <Pressable
+              style={[styles.primary, styles.flex, { backgroundColor: 'rgba(255,255,255,0.16)' }]}
+              onPress={() => {
+                setError('');
+                setDraft({
+                  name: '', priceText: '', qty: 1, size: '', unit: 'un',
+                  note: 'Preencha os campos abaixo.',
+                });
+              }}>
+              <Icon name="pencil" color="#fff" size={18} />
+              <Text style={{ color: '#fff', fontWeight: '700' }}>Preencher manualmente</Text>
             </Pressable>
-          )}
+            <Pressable
+              style={[styles.primary, styles.flex, { backgroundColor: 'rgba(255,255,255,0.16)' }]}
+              onPress={cancelAll}>
+              <Icon name="checkCircle" color="#fff" size={18} />
+              <Text style={{ color: '#fff', fontWeight: '700' }}>
+                {sessionCount > 0 ? 'Pronto, voltar' : 'Cancelar'}
+              </Text>
+            </Pressable>
+          </View>
           {!!error && <Text style={[styles.hint, { color: '#ffb4ab' }]}>{error}</Text>}
         </View>
       )}
 
       {draft && (
         <View style={[styles.sheet, { backgroundColor: p.card }]}>
-          <Text style={[styles.title, { color: p.ink }]}>Confirmar item</Text>
+          <Text style={[styles.title, { color: p.ink }]}>Confirmar etiqueta</Text>
           <Text style={[styles.note, { color: p.mut }]}>{draft.note}</Text>
           <Text style={[styles.fieldLabel, { color: p.mut }]}>Produto</Text>
           <TextInput
@@ -205,49 +339,51 @@ export function LabelScannerScreen({
           <View style={styles.row}>
             <View style={styles.flex}>
               <Text style={[styles.fieldLabel, { color: p.mut }]}>Preço</Text>
-            <TextInput
-              value={draft.priceText} placeholder="Preço (ex.: 12,90)"
-              placeholderTextColor={p.mut} keyboardType="decimal-pad"
-              autoFocus={!!draft.name && !draft.priceText}
-              onChangeText={(priceText) => setDraft({ ...draft, priceText })}
-              style={[styles.input, { color: p.ink, borderColor: p.line }]}
-            />
+              <TextInput
+                value={draft.priceText} placeholder="Preço (ex.: 12,90)"
+                placeholderTextColor={p.mut} keyboardType="decimal-pad"
+                autoFocus={!!draft.name && !draft.priceText}
+                onChangeText={(priceText) => setDraft({ ...draft, priceText })}
+                style={[styles.input, { color: p.ink, borderColor: p.line }]}
+              />
             </View>
             <View>
               <Text style={[styles.fieldLabel, { color: p.mut }]}>Quantidade</Text>
-            <View style={[styles.qtyBox, { borderColor: p.line }]}>
-              <Pressable style={[styles.qtyBtn, { backgroundColor: p.soft }]}
-                onPress={() => setDraft({ ...draft, qty: Math.max(1, draft.qty - 1) })}>
-                <Text style={{ color: p.ink, fontSize: 18 }}>−</Text>
-              </Pressable>
-              <Text style={{ color: p.ink, fontWeight: '700', minWidth: 28, textAlign: 'center' }}>
-                {draft.qty}
-              </Text>
-              <Pressable style={[styles.qtyBtn, { backgroundColor: p.soft }]}
-                onPress={() => setDraft({ ...draft, qty: draft.qty + 1 })}>
-                <Text style={{ color: p.ink, fontSize: 18 }}>+</Text>
-              </Pressable>
-            </View>
+              <View style={[styles.qtyBox, { borderColor: p.line }]}>
+                <Pressable style={[styles.qtyBtn, { backgroundColor: p.soft }]}
+                  accessibilityLabel="Diminuir quantidade"
+                  onPress={() => setDraft({ ...draft, qty: Math.max(1, draft.qty - 1) })}>
+                  <Text style={{ color: p.ink, fontSize: 18 }}>−</Text>
+                </Pressable>
+                <Text style={{ color: p.ink, fontWeight: '700', minWidth: 28, textAlign: 'center' }}>
+                  {draft.qty}
+                </Text>
+                <Pressable style={[styles.qtyBtn, { backgroundColor: p.soft }]}
+                  accessibilityLabel="Aumentar quantidade"
+                  onPress={() => setDraft({ ...draft, qty: draft.qty + 1 })}>
+                  <Text style={{ color: p.ink, fontSize: 18 }}>+</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
           <View style={styles.row}>
             <View style={styles.flex}>
               <Text style={[styles.fieldLabel, { color: p.mut }]}>Tamanho</Text>
-            <TextInput
-              value={draft.size} placeholder="Tamanho (ex.: 5)"
-              placeholderTextColor={p.mut} keyboardType="decimal-pad"
-              onChangeText={(size) => setDraft({ ...draft, size })}
-              style={[styles.input, { color: p.ink, borderColor: p.line }]}
-            />
+              <TextInput
+                value={draft.size} placeholder="Tamanho (ex.: 5)"
+                placeholderTextColor={p.mut} keyboardType="decimal-pad"
+                onChangeText={(size) => setDraft({ ...draft, size })}
+                style={[styles.input, { color: p.ink, borderColor: p.line }]}
+              />
             </View>
             <View style={styles.flex}>
               <Text style={[styles.fieldLabel, { color: p.mut }]}>Unidade</Text>
-            <TextInput
-              value={draft.unit} placeholder="Unidade (kg, L, un)"
-              placeholderTextColor={p.mut}
-              onChangeText={(unit) => setDraft({ ...draft, unit })}
-              style={[styles.input, { color: p.ink, borderColor: p.line }]}
-            />
+              <TextInput
+                value={draft.unit} placeholder="Unidade (kg, L, un)"
+                placeholderTextColor={p.mut}
+                onChangeText={(unit) => setDraft({ ...draft, unit })}
+                style={[styles.input, { color: p.ink, borderColor: p.line }]}
+              />
             </View>
           </View>
           {parseMoney(draft.priceText) != null && (
@@ -264,7 +400,9 @@ export function LabelScannerScreen({
             <Pressable style={[styles.primary, styles.flex, { backgroundColor: p.accent }]}
               onPress={confirmDraft}>
               <Icon name="plus" color={p.onAccent} size={19} />
-              <Text style={{ color: p.onAccent, fontWeight: '800' }}>Adicionar à lista</Text>
+              <Text style={{ color: p.onAccent, fontWeight: '800' }}>
+                {autoCapture ? 'Salvar e capturar próxima' : 'Adicionar à lista'}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -303,7 +441,6 @@ const styles = StyleSheet.create({
   },
   corner: {
     position: 'absolute', width: 30, height: 30,
-    borderColor: '#fff',
   },
   cornerTL: { top: 0, left: 0, borderTopWidth: 3.5, borderLeftWidth: 3.5, borderTopLeftRadius: 20 },
   cornerTR: { top: 0, right: 0, borderTopWidth: 3.5, borderRightWidth: 3.5, borderTopRightRadius: 20 },

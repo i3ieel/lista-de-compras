@@ -986,7 +986,9 @@ export function SceneryBackground({ theme, dark, reducedMotion }: {
 
 /* ---------------- saudação letra a letra ---------------- */
 
-export function AnimatedGreeting({ text, color }: { text: string; color: string }) {
+export function AnimatedGreeting({ text, color, animated = true }: {
+  text: string; color: string; animated?: boolean;
+}) {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -1005,11 +1007,11 @@ export function AnimatedGreeting({ text, color }: { text: string; color: string 
 
   // Um único ciclo de ~4s: cada letra tem seu pico dentro do ciclo,
   // formando a onda; piso de opacidade 0.55, sem piscar nem saltar.
-  const progress = useCycle(reduced, 4000, 0);
+  const progress = useCycle(reduced || !animated, 4000, 0);
   const chars = useMemo(() => text.split(''), [text]);
 
   if (!text) return null;
-  if (reduced) {
+  if (reduced || !animated) {
     return (
       <Text
         style={[styles.greeting, { color }]}
