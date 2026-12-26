@@ -70,6 +70,13 @@ jobs:
               }
           }
           GRADLE
+          # React Native: só arquiteturas de celular (sem x86 de emulador)
+          if grep -q "^reactNativeArchitectures" android/gradle.properties; then
+            sed -i "s/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a,armeabi-v7a/" android/gradle.properties
+          else
+            echo "reactNativeArchitectures=arm64-v8a,armeabi-v7a" >> android/gradle.properties
+          fi
+          grep reactNativeArchitectures android/gradle.properties
           cd android
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk ../Lista-de-Compras.apk
