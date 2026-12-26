@@ -31,12 +31,20 @@ repositório, sem cópia em disco/chat — SHA-1
 Atenção: os secrets são a única cópia da chave; decisão sobre cópia
 de segurança pendente com o Gabriel.
 
-Falta (passo do Gabriel): registrar o app Android
-`com.gabriel.listadecompras` no Firebase (projeto
-`calendario-de-escala-v1`, Spark gratuito) com o SHA-1 acima e
-baixar/enviar o `google-services.json` final. Depois: ligar o
-arquivo/`appId`, compilar no GitHub Actions e publicar a prerelease
-`v0.1.0-beta.1` com `Lista-de-Compras.apk`.
+Feito em 2026-12-26 (acesso limitado ao Firebase): conta de serviço
+`biel-firebase-apps@calendario-de-escala-v1.iam.gserviceaccount.com`
+sem chave, papel personalizado mínimo (só registrar app, cadastrar
+SHA-1 e baixar configuração; sem Auth de usuários, Firestore,
+regras ou cobrança) e federação de identidade confiando só em
+workflows de repositórios do dono `i3ieel`
+(provider `projects/610370187971/locations/global/workloadIdentityPools/github-biel/providers/github`).
+O workflow `.github/workflows/firebase-register.yml` registrou
+`com.gabriel.listadecompras` com o SHA-1 acima, baixou e commitou o
+`google-services.json` (appId
+`1:610370187971:android:f5686b4e47bff20cd52876`), ligado em
+`app.json` (`android.googleServicesFile`) e `src/firebase.ts`.
+Apps futuros no mesmo projeto: copiar o workflow trocando
+pacote/nome/SHA-1, sem passo manual do Gabriel.
 
 ## Verificações locais (código, não prova no celular)
 
