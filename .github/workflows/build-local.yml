@@ -32,6 +32,8 @@ jobs:
           npx expo prebuild --platform android --clean --no-install
           grep "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
           grep -i "android.permission.CAMERA" android/app/src/main/AndroidManifest.xml
+          # A permissao nao pode estar marcada para remocao (bug beta.7)
+          ! grep -iE 'android.permission.CAMERA"[^>]*tools:node="remove"' android/app/src/main/AndroidManifest.xml
           grep -i "android.permission.POST_NOTIFICATIONS" android/app/src/main/AndroidManifest.xml
       - name: Restore signing keystore from secrets
         env:

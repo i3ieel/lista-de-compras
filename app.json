@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lista de Compras",
     "slug": "lista-de-compras",
-    "version": "0.1.0-beta.7",
+    "version": "0.1.0-beta.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.gabriel.listadecompras",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
@@ -61,7 +61,7 @@
         "expo-image-picker",
         {
           "photosPermission": "A Lista de Compras usa uma foto da sua galeria como fundo do aplicativo, só neste aparelho.",
-          "cameraPermission": false,
+          "cameraPermission": "A Lista de Compras usa a câmera para ler a etiqueta dos produtos. A foto é descartada depois da leitura.",
           "microphonePermission": false
         }
       ],

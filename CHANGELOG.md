@@ -1,5 +1,18 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.8 (2026-12-26) — causa raiz da câmera
+
+### Corrigido
+- Permissão da câmera de verdade: no manifesto da beta.7 a
+  permissão CAMERA estava marcada para remoção
+  (tools:node="remove"), gerada pela configuração do seletor de
+  foto de fundo, e apagava a permissão do leitor de etiqueta —
+  por isso o botão Permitir câmera não liberava nada no aparelho.
+  Configuração corrigida e compilação agora reprova se a
+  permissão voltar marcada para remoção. Todo o resto da beta.7
+  continua: personalização oculta com efeitos no cartão, avisos
+  de nova versão e animações mais relaxadas.
+
 ## 0.1.0-beta.7 (2026-12-26) — câmera, personalização oculta e avisos
 
 ### Corrigido

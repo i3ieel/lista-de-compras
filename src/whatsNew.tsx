@@ -19,8 +19,8 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.7 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Correções pedidas no teste da beta.6, com suas listas, conta e login preservados.
+/** Notas embutidas da 0.1.0-beta.8 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correções pedidas no teste da beta.6 (com a causa raiz da câmera corrigida na beta.8), com suas listas, conta e login preservados.
 
 ## Corrigido
 
