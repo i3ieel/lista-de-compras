@@ -32,6 +32,7 @@ jobs:
           npx expo prebuild --platform android --clean --no-install
           grep "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
           grep -i "android.permission.CAMERA" android/app/src/main/AndroidManifest.xml
+          grep -i "android.permission.POST_NOTIFICATIONS" android/app/src/main/AndroidManifest.xml
       - name: Restore signing keystore from secrets
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

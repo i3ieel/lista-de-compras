@@ -7,7 +7,7 @@
 // dá para preencher na mão.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Pressable, StyleSheet, Text, TextInput, Vibration, View,
+  ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, Vibration, View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -44,7 +44,9 @@ export function LabelScannerScreen({
   onAdd: (item: Item) => void;
   onClose: () => void;
 }) {
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
+  const [asking, setAsking] = useState(false);
+  const [permError, setPermError] = useState('');
   const [torch, setTorch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -63,12 +65,35 @@ export function LabelScannerScreen({
   draftRef.current = draft;
   const closedRef = useRef(false);
 
+  // Ao voltar das configurações do Android, reconfere a permissão:
+  // se a pessoa liberou a câmera lá, esta tela some sozinha.
   useEffect(() => {
-    if (permission && !permission.granted && permission.canAskAgain) {
-      requestPermission().catch(() => {});
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') getPermission().catch(() => {});
+    });
+    return () => sub.remove();
+  }, [getPermission]);
+
+  const askCamera = async () => {
+    if (asking) return;
+    setPermError('');
+    // Negada de forma permanente: o Android não mostra mais o pedido
+    // aqui — o caminho real é liberar nas configurações do app.
+    if (permission && !permission.canAskAgain) {
+      Linking.openSettings().catch(() =>
+        setPermError('Não consegui abrir as configurações. Abra Ajustes > Aplicativos > Lista de Compras > Permissões > Câmera.'));
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [permission?.granted]);
+    setAsking(true);
+    try {
+      const res = await requestPermission();
+      if (!res.granted && !res.canAskAgain) {
+        setPermError('A câmera ficou bloqueada para este aplicativo. Toque de novo para abrir as configurações e liberar em Permissões > Câmera.');
+      }
+    } catch {
+      setPermError('Não consegui pedir a permissão agora. Tente de novo.');
+    } finally { setAsking(false); }
+  };
 
   const buzz = useCallback((ms: number) => {
     if (vibration) Vibration.vibrate(ms);
@@ -226,9 +251,30 @@ export function LabelScannerScreen({
           produtos. A foto é descartada depois da leitura e não vai
           para a galeria.
         </Text>
+        {!permission.canAskAgain && (
+          <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
+            A permissão foi negada antes, então o Android não mostra o
+            pedido de novo aqui. Toque no botão para abrir as
+            configurações do aplicativo e liberar em Permissões &gt;
+            Câmera. Ao voltar, esta tela reconhece sozinha.
+          </Text>
+        )}
+        {!!permError && (
+          <Text style={[styles.note, { color: p.danger, textAlign: 'center' }]}>
+            {permError}
+          </Text>
+        )}
         <Pressable style={[styles.primary, { backgroundColor: p.accent }]}
-          onPress={() => requestPermission().catch(() => {})}>
-          <Text style={{ color: p.onAccent, fontWeight: '700' }}>Permitir câmera</Text>
+          disabled={asking}
+          accessibilityRole="button"
+          accessibilityLabel={!permission.canAskAgain
+            ? 'Abrir configurações para liberar a câmera' : 'Permitir câmera'}
+          onPress={askCamera}>
+          <Text style={{ color: p.onAccent, fontWeight: '700' }}>
+            {asking ? 'Pedindo permissão…'
+              : !permission.canAskAgain ? 'Abrir configurações'
+              : 'Permitir câmera'}
+          </Text>
         </Pressable>
         <Pressable onPress={cancelAll} style={styles.ghost}>
           <Text style={{ color: p.mut }}>Voltar</Text>

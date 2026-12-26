@@ -11,7 +11,8 @@ export type IconName =
   | 'calendar' | 'wallet' | 'cart' | 'user' | 'info' | 'sparkles'
   | 'tree' | 'confetti' | 'egg' | 'bonfire' | 'moon' | 'sun'
   | 'auto' | 'sort' | 'history' | 'mail' | 'lock' | 'google'
-  | 'palette' | 'sliders' | 'eye' | 'type' | 'rows' | 'vibrate' | 'restore';
+  | 'palette' | 'sliders' | 'eye' | 'type' | 'rows' | 'vibrate' | 'restore'
+  | 'home' | 'heart' | 'star' | 'coffee' | 'gift' | 'briefcase' | 'bell';
 
 export function Icon({
   name, color, size = 22,
@@ -105,6 +106,20 @@ export function Icon({
       return (<Svg {...s}><Rect x="8.5" y="5" width="7" height="14" rx="2" /><Path d="M4.8 8.5v7M19.2 8.5v7M2.2 10v4M21.8 10v4" /></Svg>);
     case 'restore':
       return (<Svg {...s}><Path d="M4 12a8 8 0 1 0 2.3-5.6" /><Path d="M3.8 3.8v5h5" /></Svg>);
+    case 'home':
+      return (<Svg {...s}><Path d="m4 11 8-7 8 7" /><Path d="M6 9.5V20h12V9.5" /><Path d="M10 20v-5h4v5" /></Svg>);
+    case 'heart':
+      return (<Svg {...s}><Path d="M12 20s-7.5-4.6-9.3-9A5 5 0 0 1 12 6.4 5 5 0 0 1 21.3 11C19.5 15.4 12 20 12 20Z" /></Svg>);
+    case 'star':
+      return (<Svg {...s}><Path d="m12 3.5 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.9-5.4 2.9 1-6L3.3 9.9l6-.9Z" /></Svg>);
+    case 'coffee':
+      return (<Svg {...s}><Path d="M5 9h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z" /><Path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8.5 3.5c0 1.2-1 1.6-1 2.8M12.5 3.5c0 1.2-1 1.6-1 2.8" /></Svg>);
+    case 'gift':
+      return (<Svg {...s}><Rect x="4" y="10" width="16" height="4" rx="1" /><Path d="M6 14v6.5h12V14M12 10v10.5M12 10a3 3 0 1 1 3-3c0 2-3 3-3 3Zm0 0a3 3 0 1 0-3-3c0 2 3 3 3 3Z" /></Svg>);
+    case 'briefcase':
+      return (<Svg {...s}><Rect x="3.5" y="8" width="17" height="12" rx="2.5" /><Path d="M9 8V6a3 3 0 0 1 6 0v2M3.5 13h17M10.5 13v2h3v-2" /></Svg>);
+    case 'bell':
+      return (<Svg {...s}><Path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15Z" /><Path d="M10 21a2.2 2.2 0 0 0 4 0" /></Svg>);
     case 'google':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24">

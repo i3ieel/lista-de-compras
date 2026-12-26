@@ -19,14 +19,22 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.6 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Correção urgente da beta.5, que fechava antes de abrir em alguns aparelhos. Desculpa pelo susto: suas listas, conta e login continuam como estavam, nada foi perdido.
+/** Notas embutidas da 0.1.0-beta.7 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correções pedidas no teste da beta.6, com suas listas, conta e login preservados.
 
 ## Corrigido
 
-- O aplicativo volta a abrir normalmente: a causa era a animação de transição contando errado a ordem interna da tela inicial ao terminar de carregar.
-- Som ao marcar item e foto de fundo continuam funcionando, agora carregados só quando você usa, fora do caminho de abertura.
-- Tudo que chegou na beta.5 continua: itens por corredores do mercado, cor e ícone por lista, foto de fundo da galeria, som e vibração ao marcar e círculo com sua foto na página principal.`
+- Permissão da câmera funcionando: o botão Permitir câmera pede a permissão de verdade; se ela estiver bloqueada, o botão abre as configurações do aplicativo para liberar em Permissões > Câmera e, ao voltar, a tela reconhece sozinha.
+- Aviso de nova versão no celular: o aplicativo agora se registra para receber notificação quando sair beta nova. Se as notificações estiverem bloqueadas, ative em Configurações > Informações > Avisos de nova versão.
+
+## Novo
+
+- Personalização da lista oculta por padrão ao criar e ao editar: toque em Personalizar esta lista para revelar cor, ícone e efeito do cartão.
+- Mais cores e ícones, e efeitos animados discretos no cartão da lista na tela inicial: brilho suave, ondas, pontinhos, listras e confete.
+
+## Melhorado
+
+- Animações de expansão, retração e troca de tela um pouco mais lentas e relaxadas em todo o aplicativo.`
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE
@@ -59,13 +67,13 @@ export function WhatsNewCard({ dark = false, onClose }: {
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fade, {
-        toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        toValue: 1, duration: 540, easing: Easing.out(Easing.cubic), useNativeDriver: true,
       }),
       Animated.timing(rise, {
-        toValue: 0, duration: 480, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true,
+        toValue: 0, duration: 680, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true,
       }),
       Animated.timing(scale, {
-        toValue: 1, duration: 480, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true,
+        toValue: 1, duration: 680, easing: Easing.bezier(0.22, 1, 0.36, 1), useNativeDriver: true,
       }),
     ]).start();
   }, [fade, rise, scale]);

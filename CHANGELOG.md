@@ -1,5 +1,41 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.7 (2026-12-26) — câmera, personalização oculta e avisos
+
+### Corrigido
+- Permissão da câmera: o botão Permitir câmera agora pede a
+  permissão de verdade. Se ela tiver sido negada de forma
+  permanente (quando o Android não mostra mais o pedido), o botão
+  vira Abrir configurações, leva direto às configurações do
+  aplicativo para liberar em Permissões > Câmera e, ao voltar, a
+  tela reconhece a liberação sozinha.
+- Avisos de nova versão: a Lista de Compras agora se registra para
+  receber notificação ao publicar beta nova (antes o registro
+  estava desligado e a permissão só era pedida uma vez). A
+  permissão é pedida de novo ao abrir enquanto der para pedir;
+  em Configurações > Informações há o botão Avisos de nova versão
+  para ativar ou abrir as configurações se estiver bloqueado.
+  Toque na notificação abre a atualização dentro do aplicativo.
+  Um aviso por versão, só versão maior que a última notificada.
+
+### Novo
+- Personalização da lista oculta por padrão ao criar e ao editar:
+  toque em Personalizar esta lista para revelar cor, ícone e
+  efeito do cartão, com expansão suave.
+- Mais opções: 12 cores, 14 ícones (casa, favoritos, especial,
+  café da manhã, presentes, trabalho e mais) e 6 efeitos do
+  cartão na tela inicial — simples, brilho suave animado, ondas,
+  pontinhos, listras e confete animado — discretos, sem atrapalhar
+  a leitura e parados com movimento reduzido.
+
+### Melhorado
+- Animações de expansão, retração, troca de tela, cartões de
+  atualização e O que mudou um pouco mais lentas e relaxadas em
+  todo o aplicativo, sem saltinho nem tela fantasma, respeitando
+  a personalização de animações e o movimento reduzido.
+- Dados, conta, login, temas, categorias e etiqueta automática
+  preservados. Sem código de barras.
+
 ## 0.1.0-beta.6 (2026-12-26) — correção urgente: app fechava ao abrir
 
 ### Corrigido

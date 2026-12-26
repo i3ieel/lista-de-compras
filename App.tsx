@@ -19,9 +19,9 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import {
-  AppData, Item, LIST_COLORS, LIST_ICONS, ShopList, SortMode, SORT_LABELS,
+  AppData, Item, LIST_CARD_STYLES, LIST_COLORS, LIST_ICONS, ShopList, SortMode, SORT_LABELS,
   boughtTotal, detectUnit, emptyData, fmtBRL, fmtDate, fmtDateTime,
-  groupItems, itemSuggestions, itemTotal, listColorHex, listIconId,
+  groupItems, itemSuggestions, itemTotal, listCardStyleId, listColorHex, listIconId,
   listTotal, normalizeData, parseMoney, sortItems, uid,
 } from './src/lib';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -38,8 +38,9 @@ import {
   signOutAll, watchAuth,
 } from './src/firebase';
 import {
-  CURRENT_APP_VERSION, UpdateGate, prepareUpdateNotifications,
-  registerUpdateBackgroundCheck,
+  CURRENT_APP_VERSION, UpdateGate, openAppSettings,
+  prepareUpdateNotifications, registerUpdateBackgroundCheck,
+  watchNotificationRegistration,
 } from './src/appUpdate';
 import { WhatsNewCard, markWhatsNewSeen, shouldShowWhatsNew } from './src/whatsNew';
 import {
@@ -69,8 +70,8 @@ function ScreenFade({
   useEffect(() => {
     if (reducedMotion) return;
     const anim = Animated.parallel([
-      Animated.timing(fade, { toValue: 1, duration: 300, easing: EASE, useNativeDriver: true }),
-      Animated.timing(slide, { toValue: 0, duration: 380, easing: EASE, useNativeDriver: true }),
+      Animated.timing(fade, { toValue: 1, duration: 540, easing: EASE, useNativeDriver: true }),
+      Animated.timing(slide, { toValue: 0, duration: 640, easing: EASE, useNativeDriver: true }),
     ]);
     anim.start();
     return () => anim.stop();
@@ -113,7 +114,7 @@ function ExpandPanel({
     }
     heightAnim.stopAnimation();
     opacityAnim.stopAnimation();
-    const duration = reducedMotion ? 0 : 460;
+    const duration = reducedMotion ? 0 : 720;
     Animated.parallel([
       Animated.timing(heightAnim, {
         toValue: open ? contentH : 0, duration,
@@ -121,7 +122,7 @@ function ExpandPanel({
       }),
       Animated.timing(opacityAnim, {
         toValue: open ? 1 : 0,
-        duration: reducedMotion ? 0 : (open ? 380 : 260),
+        duration: reducedMotion ? 0 : (open ? 600 : 520),
         easing: EASE, useNativeDriver: false,
       }),
     ]).start();
@@ -159,7 +160,7 @@ function TopControl({
   useEffect(() => {
     rot.stopAnimation();
     Animated.timing(rot, {
-      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 460,
+      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 720,
       easing: EASE, useNativeDriver: true,
     }).start();
   }, [open, reducedMotion, rot]);
@@ -186,6 +187,225 @@ function TopControl({
         <Icon name="chevronDown" color={palette.mut} size={17} />
       </Animated.View>
     </Pressable>
+  );
+}
+
+
+// ---------- personalização da lista (oculta até tocar) ----------
+// Cor, ícone e efeito do cartão ficam escondidos: a tela de criar/
+// editar lista abre limpa e só mostra as opções ao tocar no card
+// "Personalizar esta lista" (expansão suave, sem saltinho).
+function ListStylePicker({
+  palette: p, color, icon, cardStyle, reducedMotion, onChange,
+}: {
+  palette: Palette; color: string; icon: string; cardStyle: string;
+  reducedMotion: boolean;
+  onChange: (patch: { color?: string; icon?: string; cardStyle?: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rot = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    rot.stopAnimation();
+    Animated.timing(rot, {
+      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 720,
+      easing: EASE, useNativeDriver: true,
+    }).start();
+  }, [open, reducedMotion, rot]);
+  const rotate = rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
+  const hex = LIST_COLORS.find((c) => c.id === color)?.hex ?? p.accent;
+  const styleLabel = LIST_CARD_STYLES.find((s) => s.id === cardStyle)?.label ?? 'Simples';
+  return (
+    <View>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityLabel={`Personalizar esta lista${open ? ', aberto' : ', fechado'}`}
+        style={({ pressed }) => [styles.styleToggle, {
+          backgroundColor: p.soft, borderColor: open ? p.accent : p.line,
+          opacity: pressed ? 0.85 : 1,
+        }]}>
+        <View style={[styles.rowIcon, { backgroundColor: hex }]}>
+          <Icon name={icon as IconName} color="#fff" size={20} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={[styles.prefTitle, { color: p.ink }]}>Personalizar esta lista</Text>
+          <Text style={[styles.note, { color: p.mut }]}>
+            Cor, ícone e efeito do cartão · {styleLabel}
+          </Text>
+        </View>
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <Icon name="chevronDown" color={p.mut} size={18} />
+        </Animated.View>
+      </Pressable>
+      <ExpandPanel open={open} reducedMotion={reducedMotion}>
+        <View style={{ gap: 12, paddingTop: 12 }}>
+          <Text style={[styles.fieldLabel, { color: p.mut }]}>Cor da lista</Text>
+          <View style={styles.styleRow}>
+            {LIST_COLORS.map((c) => (
+              <Pressable key={c.id} onPress={() => onChange({ color: c.id })}
+                accessibilityRole="button"
+                accessibilityLabel={`Cor ${c.label}${color === c.id ? ', selecionada' : ''}`}
+                style={[styles.colorDot, {
+                  backgroundColor: c.hex,
+                  borderColor: color === c.id ? p.ink : 'transparent',
+                }]}>
+                {color === c.id && <Icon name="check" color="#fff" size={15} />}
+              </Pressable>
+            ))}
+          </View>
+          <Text style={[styles.fieldLabel, { color: p.mut }]}>Ícone da lista</Text>
+          <View style={styles.styleRow}>
+            {LIST_ICONS.map((ic) => (
+              <Pressable key={ic.id} onPress={() => onChange({ icon: ic.id })}
+                accessibilityRole="button"
+                accessibilityLabel={`Ícone ${ic.label}${icon === ic.id ? ', selecionado' : ''}`}
+                style={[styles.iconPick, {
+                  backgroundColor: icon === ic.id ? hex : p.soft,
+                  borderColor: icon === ic.id ? 'transparent' : p.line,
+                }]}>
+                <Icon name={ic.id as IconName} size={19}
+                  color={icon === ic.id ? '#fff' : p.accentDark} />
+              </Pressable>
+            ))}
+          </View>
+          <Text style={[styles.fieldLabel, { color: p.mut }]}>
+            Efeito do cartão na tela inicial
+          </Text>
+          <View style={styles.styleRow}>
+            {LIST_CARD_STYLES.map((s) => (
+              <Pressable key={s.id} onPress={() => onChange({ cardStyle: s.id })}
+                accessibilityRole="button"
+                accessibilityLabel={`Efeito ${s.label}${cardStyle === s.id ? ', selecionado' : ''}`}
+                style={[styles.effectChip, {
+                  backgroundColor: cardStyle === s.id ? hex : p.soft,
+                  borderColor: cardStyle === s.id ? 'transparent' : p.line,
+                }]}>
+                <Icon name={s.id === 'confete' ? 'confetti' : s.id === 'brilho' ? 'sparkles' : 'palette'}
+                  size={15} color={cardStyle === s.id ? '#fff' : p.accentDark} />
+                <Text style={{
+                  color: cardStyle === s.id ? '#fff' : p.ink,
+                  fontWeight: '700', fontSize: 13,
+                }}>{s.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </ExpandPanel>
+    </View>
+  );
+}
+
+// Decoração do cartão da lista na home, conforme o efeito escolhido.
+// Discreta, atrás do conteúdo, sem atrapalhar a leitura; brilho e
+// confete animam devagar e param com movimento reduzido.
+function ListCardDecoration({
+  list, reducedMotion,
+}: { list: ShopList; reducedMotion: boolean }) {
+  const styleId = listCardStyleId(list);
+  const hex = listColorHex(list);
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reducedMotion || (styleId !== 'brilho' && styleId !== 'confete')) return;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(anim, {
+        toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      }),
+      Animated.timing(anim, {
+        toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [anim, reducedMotion, styleId]);
+  if (styleId === 'nenhum') {
+    return (
+      <View pointerEvents="none" style={[styles.cardDeco, {
+        backgroundColor: `${hex}14`, borderColor: `${hex}33`,
+      }]} />
+    );
+  }
+  if (styleId === 'ondas') {
+    return (
+      <View pointerEvents="none" style={styles.cardDecoWrap}>
+        {[120, 88, 56].map((d) => (
+          <View key={d} style={{
+            position: 'absolute', right: -d / 3, bottom: -d / 2,
+            width: d, height: d, borderRadius: d / 2,
+            borderWidth: 10, borderColor: `${hex}1f`,
+          }} />
+        ))}
+      </View>
+    );
+  }
+  if (styleId === 'pontos') {
+    return (
+      <View pointerEvents="none" style={styles.cardDecoWrap}>
+        {Array.from({ length: 18 }).map((_, i) => (
+          <View key={i} style={{
+            position: 'absolute',
+            right: 14 + (i % 6) * 17, top: 12 + Math.floor(i / 6) * 17,
+            width: 6, height: 6, borderRadius: 3, backgroundColor: `${hex}30`,
+          }} />
+        ))}
+      </View>
+    );
+  }
+  if (styleId === 'listras') {
+    return (
+      <View pointerEvents="none" style={styles.cardDecoWrap}>
+        {[0, 1, 2, 3].map((i) => (
+          <View key={i} style={{
+            position: 'absolute', right: -18 + i * 22, top: -30,
+            width: 10, height: 190, backgroundColor: `${hex}1c`,
+            transform: [{ rotate: '24deg' }],
+          }} />
+        ))}
+      </View>
+    );
+  }
+  if (styleId === 'confete') {
+    const pieces = [
+      { right: 22, top: 14, c: '#f2b705', r: '24deg' },
+      { right: 58, top: 30, c: hex, r: '-18deg' },
+      { right: 96, top: 12, c: '#42a5f5', r: '40deg' },
+      { right: 38, bottom: 16, c: '#ec6aa8', r: '-30deg' },
+      { right: 82, bottom: 26, c: '#66bb6a', r: '15deg' },
+    ] as const;
+    return (
+      <View pointerEvents="none" style={styles.cardDecoWrap}>
+        {pieces.map((pc, i) => (
+          <Animated.View key={i} style={{
+            position: 'absolute', right: pc.right,
+            ...('top' in pc ? { top: pc.top } : { bottom: (pc as any).bottom }),
+            width: 9, height: 5, borderRadius: 2, backgroundColor: pc.c,
+            opacity: 0.55,
+            transform: [
+              { rotate: pc.r },
+              { translateY: anim.interpolate({
+                inputRange: [0, 1], outputRange: [0, i % 2 ? 5 : -5],
+              }) },
+            ],
+          }} />
+        ))}
+      </View>
+    );
+  }
+  // brilho: faixa suave atravessando o cartão, bem devagar
+  return (
+    <View pointerEvents="none" style={styles.cardDecoWrap}>
+      <Animated.View style={{
+        position: 'absolute', top: -40, bottom: -40, width: 90,
+        backgroundColor: `${hex}24`,
+        transform: [
+          { rotate: '18deg' },
+          { translateX: anim.interpolate({
+            inputRange: [0, 1], outputRange: [-140, 420],
+          }) },
+        ],
+      }} />
+    </View>
   );
 }
 
@@ -394,6 +614,7 @@ export default function App() {
 
   useEffect(() => {
     prepareUpdateNotifications().catch(() => {});
+    watchNotificationRegistration();
     registerUpdateBackgroundCheck().catch(() => {});
   }, []);
   useEffect(() => {
@@ -653,6 +874,7 @@ function HomeScreen({
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('verde');
   const [newIcon, setNewIcon] = useState('basket');
+  const [newCardStyle, setNewCardStyle] = useState('nenhum');
   const [search, setSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ShopList | null>(null);
   const openAll = data.lists.filter((l) => !l.finishedAt);
@@ -666,7 +888,7 @@ function HomeScreen({
     const name = newName.trim(); if (!name) return;
     const list: ShopList = {
       id: uid(), name, items: [], createdAt: Date.now(), finishedAt: null,
-      color: newColor, icon: newIcon,
+      color: newColor, icon: newIcon, cardStyle: newCardStyle,
     };
     persist({ ...data, lists: [list, ...data.lists] });
     setNewName(''); onOpenList(list.id);
@@ -800,35 +1022,13 @@ function HomeScreen({
             <Text style={{ color: p.onAccent, fontWeight: '800' }}>Criar</Text>
           </Pressable>
         </View>
-        <Text style={[styles.fieldLabel, { color: p.mut }]}>Cor e ícone da lista</Text>
-        <View style={styles.styleRow}>
-          {LIST_COLORS.map((c) => (
-            <Pressable key={c.id} onPress={() => setNewColor(c.id)}
-              accessibilityRole="button"
-              accessibilityLabel={`Cor ${c.label}${newColor === c.id ? ', selecionada' : ''}`}
-              style={[styles.colorDot, {
-                backgroundColor: c.hex,
-                borderColor: newColor === c.id ? p.ink : 'transparent',
-              }]}>
-              {newColor === c.id && <Icon name="check" color="#fff" size={15} />}
-            </Pressable>
-          ))}
-        </View>
-        <View style={styles.styleRow}>
-          {LIST_ICONS.map((ic) => (
-            <Pressable key={ic.id} onPress={() => setNewIcon(ic.id)}
-              accessibilityRole="button"
-              accessibilityLabel={`Ícone ${ic.label}${newIcon === ic.id ? ', selecionado' : ''}`}
-              style={[styles.iconPick, {
-                backgroundColor: newIcon === ic.id
-                  ? (LIST_COLORS.find((c) => c.id === newColor)?.hex ?? p.accent) : p.soft,
-                borderColor: newIcon === ic.id ? 'transparent' : p.line,
-              }]}>
-              <Icon name={ic.id as IconName} size={19}
-                color={newIcon === ic.id ? '#fff' : p.accentDark} />
-            </Pressable>
-          ))}
-        </View>
+        <ListStylePicker palette={p} color={newColor} icon={newIcon}
+          cardStyle={newCardStyle} reducedMotion={reducedMotion}
+          onChange={(patch) => {
+            if (patch.color) setNewColor(patch.color);
+            if (patch.icon) setNewIcon(patch.icon);
+            if (patch.cardStyle) setNewCardStyle(patch.cardStyle);
+          }} />
       </View>
 
       {openAll.length > 1 && (
@@ -866,8 +1066,10 @@ function HomeScreen({
         return (
           <Pressable key={l.id} onPress={() => onOpenList(l.id)}
             style={({ pressed }) => [styles.listCard, {
-              backgroundColor: p.card, borderColor: p.line, opacity: pressed ? 0.88 : 1,
+              backgroundColor: p.card,
+              borderColor: `${listColorHex(l)}55`, opacity: pressed ? 0.88 : 1,
             }]}>
+            <ListCardDecoration list={l} reducedMotion={reducedMotion} />
             <View style={styles.row}>
               <View style={[styles.rowIcon, { backgroundColor: listColorHex(l) }]}>
                 <Icon name={listIconId(l) as IconName} color="#fff" size={21} />
@@ -969,7 +1171,7 @@ function ListScreen({
   const progressAnim = useRef(new Animated.Value(progress)).current;
   useEffect(() => {
     Animated.timing(progressAnim, {
-      toValue: progress, duration: reducedMotion ? 0 : 520,
+      toValue: progress, duration: reducedMotion ? 0 : 820,
       easing: EASE, useNativeDriver: false,
     }).start();
   }, [progress, reducedMotion, progressAnim]);
@@ -1083,33 +1285,10 @@ function ListScreen({
                   <Text style={{ color: p.onAccent, fontWeight: '800' }}>Salvar</Text>
                 </Pressable>
               </View>
-              <View style={styles.styleRow}>
-                {LIST_COLORS.map((c) => (
-                  <Pressable key={c.id}
-                    onPress={() => onChange((l) => ({ ...l, color: c.id }))}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Cor ${c.label}${list.color === c.id ? ', selecionada' : ''}`}
-                    style={[styles.colorDot, {
-                      backgroundColor: c.hex,
-                      borderColor: list.color === c.id ? p.ink : 'transparent',
-                    }]}>
-                    {list.color === c.id && <Icon name="check" color="#fff" size={15} />}
-                  </Pressable>
-                ))}
-                {LIST_ICONS.map((ic) => (
-                  <Pressable key={ic.id}
-                    onPress={() => onChange((l) => ({ ...l, icon: ic.id }))}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Ícone ${ic.label}${listIconId(list) === ic.id ? ', selecionado' : ''}`}
-                    style={[styles.iconPick, {
-                      backgroundColor: listIconId(list) === ic.id ? listColorHex(list) : p.soft,
-                      borderColor: listIconId(list) === ic.id ? 'transparent' : p.line,
-                    }]}>
-                    <Icon name={ic.id as IconName} size={19}
-                      color={listIconId(list) === ic.id ? '#fff' : p.accentDark} />
-                  </Pressable>
-                ))}
-              </View>
+              <ListStylePicker palette={p}
+                color={list.color ?? 'verde'} icon={listIconId(list)}
+                cardStyle={listCardStyleId(list)} reducedMotion={reducedMotion}
+                onChange={(patch) => onChange((l) => ({ ...l, ...patch }))} />
               </View>
             ) : (
               <Pressable disabled={readOnly}
@@ -1126,7 +1305,7 @@ function ListScreen({
                 <Text style={[styles.note, { color: p.mut }]}>
                   {readOnly
                     ? `Finalizada em ${list.finishedAt ? fmtDateTime(list.finishedAt) : ''} · somente leitura`
-                    : 'Toque no nome para renomear, trocar cor e ícone'}
+                    : 'Toque no nome para renomear e personalizar'}
                 </Text>
               </Pressable>
             )}
@@ -1492,7 +1671,7 @@ function PrefClass({
   useEffect(() => {
     rot.stopAnimation();
     Animated.timing(rot, {
-      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 460,
+      toValue: open ? 1 : 0, duration: reducedMotion ? 0 : 720,
       easing: EASE, useNativeDriver: true,
     }).start();
   }, [open, reducedMotion, rot]);
@@ -1554,6 +1733,18 @@ function SettingsScreen({
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [msg, setMsg] = useState('');
   const [openClass, setOpenClass] = useState<string | null>('aparencia');
+  const [notifMsg, setNotifMsg] = useState('');
+  const enableNotifications = async () => {
+    const status = await prepareUpdateNotifications();
+    if (status === 'granted') {
+      setNotifMsg('Avisos de nova versão ativados neste aparelho. ✓');
+    } else if (status === 'blocked') {
+      setNotifMsg('As notificações estão bloqueadas para este aplicativo. Abrindo as configurações: libere em Notificações e volte — o registro acontece sozinho.');
+      openAppSettings();
+    } else {
+      setNotifMsg('Permissão não concedida. Toque de novo para tentar, ou libere nas configurações do aplicativo.');
+    }
+  };
   const toggleClass = (id: string) => setOpenClass(openClass === id ? null : id);
   const titles: Record<SettingsPage, { title: string; subtitle: string }> = {
     menu: { title: 'Configurações', subtitle: 'Personalização, conta e informações' },
@@ -1986,6 +2177,27 @@ function SettingsScreen({
             </Text>
           </View>
           <Pressable
+            onPress={enableNotifications}
+            accessibilityRole="button"
+            accessibilityLabel="Ativar avisos de nova versão"
+            style={({ pressed }) => [styles.menuRow, {
+              borderColor: p.line, opacity: pressed ? 0.75 : 1,
+            }]}>
+            <Icon name="bell" color={p.accentDark} size={19} />
+            <View style={styles.flex}>
+              <Text style={{ color: p.ink, fontWeight: '700' }}>
+                Avisos de nova versão
+              </Text>
+              <Text style={[styles.note, { color: p.mut }]}>
+                Receber notificação quando sair uma beta nova
+              </Text>
+            </View>
+            <Icon name="chevronRight" color={p.mut} size={18} />
+          </Pressable>
+          {!!notifMsg && (
+            <Text style={[styles.note, { color: p.mut }]}>{notifMsg}</Text>
+          )}
+          <Pressable
             onPress={onShowWhatsNew}
             accessibilityRole="button" accessibilityLabel="Ver o que mudou"
             style={({ pressed }) => [styles.menuRow, {
@@ -2121,7 +2333,26 @@ const styles = StyleSheet.create({
     width: 36, height: 36, borderRadius: 12,
     alignItems: 'center', justifyContent: 'center',
   },
-  listCard: { borderWidth: 1, borderRadius: 20, padding: 15, gap: 11 },
+  listCard: {
+    borderWidth: 1, borderRadius: 20, padding: 15, gap: 11,
+    overflow: 'hidden', position: 'relative',
+  },
+  cardDeco: {
+    position: 'absolute', right: -34, top: -34, width: 104, height: 104,
+    borderRadius: 52, borderWidth: 1,
+  },
+  cardDecoWrap: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+    overflow: 'hidden', borderRadius: 20,
+  },
+  styleToggle: {
+    borderWidth: 1, borderRadius: 16, padding: 12, minHeight: 64,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  effectChip: {
+    borderWidth: 1, borderRadius: 999, minHeight: 40, paddingHorizontal: 13,
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+  },
   rowIcon: {
     width: 42, height: 42, borderRadius: 14,
     alignItems: 'center', justifyContent: 'center',

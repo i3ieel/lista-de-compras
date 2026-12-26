@@ -17,14 +17,14 @@
 // download/instalação. "Depois" existe só no card de informações e
 // dispensa aquela versão (uma ainda mais nova volta a avisar).
 //
-// Push instantâneo: o servidor da loja ainda NÃO conhece este app,
-// então o registro fica DESLIGADO atrás de PUSH_SERVER_URL vazio
-// (ver registerForInstantUpdatePush). O aviso vale pela checagem ao
-// abrir + segundo plano a cada 15 min, uma vez por versão maior que
-// a última notificada, sem duplicar notificação já apresentada.
+// Push instantâneo: o aparelho se registra no servidor da loja como
+// app 'lista-de-compras' (tokens separados por aplicativo) e recebe
+// aviso ao publicar beta nova, uma vez por versão maior que a última
+// notificada. Checagem ao abrir + segundo plano a cada 15 min ficam
+// como reserva, sem duplicar notificação já apresentada.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, AppState, BackHandler, Easing, Modal, Platform,
+  AccessibilityInfo, Animated, AppState, BackHandler, Easing, Linking, Modal, Platform,
   Pressable, ScrollView, Text, View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -49,10 +49,8 @@ const BACKGROUND_INTERVAL_MINUTES = 15;
 const UPDATE_TASK = 'lista-compras-verificar-atualizacao';
 const DISMISSED_KEY = 'lista-compras:update-dismissed-version';
 const PUSH_REGISTERED_KEY = 'lista-compras:push-registered';
-// DESLIGADO de propósito: vazio = não registra push em servidor
-// nenhum. Só preencher quando o servidor da loja conhecer este app
-// (catálogo/repo aprovados pelo Gabriel) — aí o registro liga sozinho.
-const PUSH_SERVER_URL = '';
+const PUSH_SERVER_URL = 'https://j3store.bieelsilva2020.workers.dev';
+const PUSH_APP_ID = 'lista-de-compras';
 const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.0');
 const PACKAGE_NAME: string =
   String((appConfig.expo as any)?.android?.package ?? 'com.gabriel.listadecompras');
@@ -213,14 +211,14 @@ export async function registerForInstantUpdatePush(): Promise<void> {
     if (!token) return;
     const saved = await AsyncStorage.getItem(PUSH_REGISTERED_KEY).catch(() => null);
     const [savedToken, savedAt] = (saved ?? '').split('|');
-    if (savedToken === token && Date.now() - Number(savedAt || 0) < 7 * 24 * 3600 * 1000) return;
+    if (savedToken === token && Date.now() - Number(savedAt || 0) < 24 * 3600 * 1000) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch(`${PUSH_SERVER_URL}/register`, {
+      const res = await fetch(`${PUSH_SERVER_URL}/api/push/register`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, version: CURRENT_VERSION, platform: 'android' }),
+        body: JSON.stringify({ token, appVersion: CURRENT_VERSION, platform: 'android', app: PUSH_APP_ID }),
         signal: controller.signal,
       });
       if (res.ok) {
@@ -230,9 +228,13 @@ export async function registerForInstantUpdatePush(): Promise<void> {
   } catch {}
 }
 
-/** Prepara canal 'atualizacoes' + permissão UMA vez, já na abertura,
- *  para o aviso de nova versão poder aparecer com o app fechado. */
-export async function prepareUpdateNotifications(): Promise<void> {
+export type NotificationStatus = 'granted' | 'denied' | 'blocked' | 'unavailable';
+
+/** Canal + permissão + registro de push, a cada abertura. Antes a
+ *  permissão era pedida UMA vez: negou, nunca mais avisava. Agora,
+ *  se ainda dá para pedir, pede de novo; se bloqueada de vez,
+ *  devolve 'blocked' para a tela oferecer as configurações. */
+export async function prepareUpdateNotifications(): Promise<NotificationStatus> {
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('atualizacoes', {
@@ -242,16 +244,34 @@ export async function prepareUpdateNotifications(): Promise<void> {
         vibrationPattern: [0, 250],
       });
     }
-    const perm = await Notifications.getPermissionsAsync();
+    let perm = await Notifications.getPermissionsAsync();
     if (perm.status !== 'granted' && perm.canAskAgain !== false) {
-      const asked = await AsyncStorage.getItem(PERMISSION_ASKED_KEY).catch(() => null);
-      if (!asked) {
-        await AsyncStorage.setItem(PERMISSION_ASKED_KEY, '1').catch(() => {});
-        await Notifications.requestPermissionsAsync();
-      }
+      perm = await Notifications.requestPermissionsAsync();
     }
-    void registerForInstantUpdatePush(); // hoje é no-op (URL vazia)
-  } catch {}
+    if (perm.status !== 'granted') {
+      return perm.canAskAgain === false ? 'blocked' : 'denied';
+    }
+    await registerForInstantUpdatePush();
+    return 'granted';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+let foregroundHooked = false;
+/** Ao voltar ao primeiro plano (ex.: liberou nas configurações do
+ *  Android), reconfere permissão e registra o aparelho sozinho. */
+export function watchNotificationRegistration(): void {
+  if (foregroundHooked) return;
+  foregroundHooked = true;
+  AppState.addEventListener('change', (s) => {
+    if (s === 'active') prepareUpdateNotifications().catch(() => {});
+  });
+}
+
+/** Abre as configurações do aplicativo (liberar notificações). */
+export function openAppSettings(): void {
+  Linking.openSettings().catch(() => {});
 }
 
 // Aviso na barra de notificações: uma vez por versão, e só para
@@ -278,7 +298,7 @@ async function notifyUpdateAvailable(update: AppUpdateInfo): Promise<void> {
       });
     }
     const status = (await Notifications.getPermissionsAsync()).status;
-    if (status !== 'granted') return; // permissão é pedida 1x em prepareUpdateNotifications
+    if (status !== 'granted') return; // sem permissão não há aviso; prepare pede de novo
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Nova versão da Lista de Compras disponível',

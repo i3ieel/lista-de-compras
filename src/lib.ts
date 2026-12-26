@@ -19,6 +19,7 @@ export interface ShopList {
   finishedAt: number | null; // null = aberta
   color?: string; // cor própria da lista (id em LIST_COLORS)
   icon?: string; // ícone próprio da lista (nome em src/icons.tsx)
+  cardStyle?: string; // efeito do cartão na tela inicial (LIST_CARD_STYLES)
 }
 
 /** Cores/ícones que cada lista pode ter (Casa, Churrasco, Trabalho…). */
@@ -31,6 +32,10 @@ export const LIST_COLORS: { id: string; label: string; hex: string }[] = [
   { id: 'vermelho', label: 'Vermelho', hex: '#b3261e' },
   { id: 'marrom', label: 'Marrom', hex: '#6d4c2f' },
   { id: 'cinza', label: 'Cinza', hex: '#5f6f5c' },
+  { id: 'turquesa', label: 'Turquesa', hex: '#00838f' },
+  { id: 'amarelo', label: 'Amarelo', hex: '#b58900' },
+  { id: 'preto', label: 'Preto', hex: '#263238' },
+  { id: 'vinho', label: 'Vinho', hex: '#7b1e3b' },
 ];
 export const LIST_ICONS: { id: string; label: string }[] = [
   { id: 'basket', label: 'Cesta' },
@@ -41,7 +46,26 @@ export const LIST_ICONS: { id: string; label: string }[] = [
   { id: 'tag', label: 'Ofertas' },
   { id: 'sun', label: 'Dia a dia' },
   { id: 'sparkles', label: 'Festa' },
+  { id: 'home', label: 'Casa' },
+  { id: 'heart', label: 'Favoritos' },
+  { id: 'star', label: 'Especial' },
+  { id: 'coffee', label: 'Café da manhã' },
+  { id: 'gift', label: 'Presentes' },
+  { id: 'briefcase', label: 'Trabalho' },
 ];
+/** Efeitos decorativos do cartão da lista na tela inicial.
+ *  'brilho' e 'confete' têm animação discreta; os demais são padrão
+ *  parado. Todos respeitam movimento reduzido/animações desligadas. */
+export const LIST_CARD_STYLES: { id: string; label: string }[] = [
+  { id: 'nenhum', label: 'Simples' },
+  { id: 'brilho', label: 'Brilho suave' },
+  { id: 'ondas', label: 'Ondas' },
+  { id: 'pontos', label: 'Pontinhos' },
+  { id: 'listras', label: 'Listras' },
+  { id: 'confete', label: 'Confete' },
+];
+export const listCardStyleId = (l: ShopList): string =>
+  LIST_CARD_STYLES.some((s) => s.id === l.cardStyle) ? String(l.cardStyle) : 'nenhum';
 export const listColorHex = (l: ShopList): string =>
   LIST_COLORS.find((c) => c.id === l.color)?.hex ?? LIST_COLORS[0].hex;
 export const listIconId = (l: ShopList): string =>
@@ -159,6 +183,7 @@ export function normalizeData(raw: any): AppData {
         finishedAt: l.finishedAt ? Number(l.finishedAt) : null,
         color: LIST_COLORS.some((c) => c.id === l.color) ? l.color : undefined,
         icon: LIST_ICONS.some((i) => i.id === l.icon) ? l.icon : undefined,
+        cardStyle: LIST_CARD_STYLES.some((s) => s.id === l.cardStyle) ? l.cardStyle : undefined,
         items: Array.isArray(l.items)
           ? l.items.filter((i: any) => i && typeof i.name === 'string').map((i: any) => ({
               id: String(i.id ?? uid()),
