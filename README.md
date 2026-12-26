@@ -19,17 +19,24 @@ a partir da base do site. Começa em versão **beta**
   Gradle com keystore própria nos secrets do repositório. Publicar a
   release a cada compilação para a atualização aparecer.
 
-## Pendências antes do primeiro build publicado (passos do Gabriel)
+## Pendências antes do primeiro build publicado
 
-1. Criar o repositório público `i3ieel/lista-de-compras` e incluir
-   ele no escopo do token (Contents e Workflows, leitura e escrita;
-   Actions leitura).
-2. Registrar o app Android `com.gabriel.listadecompras` no Firebase
-   (projeto `calendario-de-escala-v1`), com o SHA-1 da chave de
-   assinatura, e baixar o `google-services.json` final.
-3. Guardar a keystore própria nos secrets do repositório
-   (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) — nunca no chat.
+Feito em 2026-12-26: repositório público `i3ieel/lista-de-compras`
+criado pelo Gabriel; token fine-grained atualizado por ele para
+todos os repositórios (atuais e futuros) com criação de repositório,
+sem Administração; código completo subido; keystore própria
+(PKCS12, alias `listadecompras`) gerada direto nos secrets do
+repositório, sem cópia em disco/chat — SHA-1
+`D1:BA:57:99:A6:4B:6F:D5:51:E7:67:F3:20:85:9C:9C:0D:B3:2A:31`.
+Atenção: os secrets são a única cópia da chave; decisão sobre cópia
+de segurança pendente com o Gabriel.
+
+Falta (passo do Gabriel): registrar o app Android
+`com.gabriel.listadecompras` no Firebase (projeto
+`calendario-de-escala-v1`, Spark gratuito) com o SHA-1 acima e
+baixar/enviar o `google-services.json` final. Depois: ligar o
+arquivo/`appId`, compilar no GitHub Actions e publicar a prerelease
+`v0.1.0-beta.1` com `Lista-de-Compras.apk`.
 
 ## Verificações locais (código, não prova no celular)
 
