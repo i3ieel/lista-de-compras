@@ -16,16 +16,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import {
-  AppData, Item, LearnedProduct, ShopList, SortMode, SORT_LABELS,
+  AppData, Item, ShopList, SortMode, SORT_LABELS,
   boughtTotal, detectUnit, emptyData, fmtBRL, fmtDate, fmtDateTime,
-  itemTotal, listTotal, normalizeData, parseMoney, sortItems, uid,
+  itemSuggestions, itemTotal, listTotal, normalizeData, parseMoney,
+  sortItems, uid,
 } from './src/lib';
 import {
   Palette, THEME_LIST, ThemeChoice, ThemeId, greetingFor, loadThemeChoice,
   paletteFor, resolveTheme, saveThemeChoice,
 } from './src/theme';
 import { AnimatedGreeting, SceneryBackground } from './src/scenery';
-import { ScannerMode, ScannerScreen } from './src/scanner';
+import { LabelScannerScreen } from './src/scanner';
 import {
   CloudUser, createEmail, deleteAuthUser, deleteCloudData, friendlyAuthError,
   loadCloudData, resetPassword, saveCloudData, signInEmail, signInWithGoogle,
@@ -50,8 +51,6 @@ function Icon({ name, color, size = 22 }: { name: string; color: string; size?: 
       return (<Svg {...s}><Circle cx="12" cy="12" r="10" fill="none" stroke={color} strokeWidth="2" /><Path d="M7 12.5 L10.5 16 L17 8.5" fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" /></Svg>);
     case 'basket':
       return (<Svg {...s}><Path d="M4 10 H20 L18.5 20 H5.5 Z" fill={color} /><Path d="M8 10 L12 3 L16 10" fill="none" stroke={color} strokeWidth="2" /></Svg>);
-    case 'barcode':
-      return (<Svg {...s}><Rect x="3" y="5" width="2.4" height="14" fill={color} /><Rect x="7.5" y="5" width="1.4" height="14" fill={color} /><Rect x="11" y="5" width="3" height="14" fill={color} /><Rect x="16" y="5" width="1.4" height="14" fill={color} /><Rect x="19.5" y="5" width="2" height="14" fill={color} /></Svg>);
     case 'tag':
       return (<Svg {...s}><Path d="M3 3 H12 L21 12 L12 21 L3 12 Z" fill="none" stroke={color} strokeWidth="2" /><Circle cx="8" cy="8" r="2" fill={color} /></Svg>);
     case 'gear':
@@ -167,7 +166,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [openListId, setOpenListId] = useState<string | null>(null);
   const [panel, setPanel] = useState<'tema' | 'finalizadas' | null>(null);
-  const [scanner, setScanner] = useState<ScannerMode | null>(null);
+  const [scanner, setScanner] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
@@ -248,7 +247,7 @@ export default function App() {
   // voltar do celular: fecha a tela atual, só sai na raiz
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (scanner) { setScanner(null); return true; }
+      if (scanner) { setScanner(false); return true; }
       if (showAccount) { setShowAccount(false); return true; }
       if (openListId) { setOpenListId(null); return true; }
       if (panel) { setPanel(null); return true; }
@@ -278,12 +277,10 @@ export default function App() {
       {!user ? (
         <LoginScreen palette={p} />
       ) : scanner && openList ? (
-        <ScannerScreen
-          mode={scanner} palette={p} data={data}
-          onClose={() => setScanner(null)}
+        <LabelScannerScreen
+          palette={p}
+          onClose={() => setScanner(false)}
           onAdd={(item) => updateList(openList.id, (l) => ({ ...l, items: [...l.items, item] }))}
-          onLearn={(prod: LearnedProduct) =>
-            persist({ ...dataRef.current, learned: { ...dataRef.current.learned, [prod.barcode]: prod } })}
         />
       ) : showAccount ? (
         <AccountScreen
@@ -293,14 +290,14 @@ export default function App() {
         />
       ) : openList ? (
         <ListScreen
-          palette={p} list={openList}
+          palette={p} list={openList} data={data}
           onBack={() => setOpenListId(null)}
           onChange={(fn) => updateList(openList.id, fn)}
           onDelete={() => {
             persist({ ...data, lists: data.lists.filter((l) => l.id !== openList.id) });
             setOpenListId(null);
           }}
-          onScanner={setScanner}
+          onScanner={() => setScanner(true)}
         />
       ) : (
         <HomeScreen
@@ -420,11 +417,14 @@ function HomeScreen({
   onAccount: () => void; persist: (d: AppData) => void;
 }) {
   const [newName, setNewName] = useState('');
+  const [search, setSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ShopList | null>(null);
-  const open = data.lists.filter((l) => !l.finishedAt);
+  const openAll = data.lists.filter((l) => !l.finishedAt);
+  const open = openAll.filter((l) =>
+    l.name.toLowerCase().includes(search.trim().toLowerCase()));
   const finished = data.lists.filter((l) => l.finishedAt)
     .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
-  const totalOpen = open.reduce((s, l) => s + listTotal(l), 0);
+  const totalOpen = openAll.reduce((s, l) => s + listTotal(l), 0);
   const toggle = (v: 'tema' | 'finalizadas') => setPanel(panel === v ? null : v);
 
   return (
@@ -436,7 +436,7 @@ function HomeScreen({
         <View style={styles.flex}>
           <Text style={[styles.h1, { color: p.ink }]}>Minhas listas</Text>
           <Text style={[styles.note, { color: p.mut }]}>
-            {open.length} {open.length === 1 ? 'lista' : 'listas'} · total {fmtBRL(totalOpen)}
+            {openAll.length} {openAll.length === 1 ? 'lista' : 'listas'} · total {fmtBRL(totalOpen)}
           </Text>
           <BetaBadge palette={p} />
         </View>
@@ -483,6 +483,21 @@ function HomeScreen({
               Nenhuma compra finalizada ainda.
             </Text>
           )}
+          {finished.length > 0 && (() => {
+            const last = finished.slice(0, 5);
+            const avg = last.reduce((s, l) => s + listTotal(l), 0) / last.length;
+            const diff = finished.length > 1
+              ? listTotal(finished[0]) - listTotal(finished[1]) : null;
+            return (
+              <Text style={[styles.note, { color: p.mut }]}>
+                Últimas {last.length} {last.length === 1 ? 'compra' : 'compras'}:
+                média de {fmtBRL(avg)}
+                {diff != null
+                  ? ` · a última foi ${diff >= 0 ? '+' : '−'}${fmtBRL(Math.abs(diff))} em relação à anterior`
+                  : ''}
+              </Text>
+            );
+          })()}
           {finished.map((l) => (
             <Pressable key={l.id} onPress={() => onOpenList(l.id)}
               style={[styles.finishedRow, { borderColor: p.line }]}>
@@ -506,6 +521,12 @@ function HomeScreen({
         </Text>
       </View>
 
+      {openAll.length > 1 && (
+        <TextInput value={search} onChangeText={setSearch}
+          placeholder="Buscar lista…" placeholderTextColor={p.mut}
+          style={[styles.input, { color: p.ink, borderColor: p.line, backgroundColor: p.card }]}
+          returnKeyType="search" />
+      )}
       <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
         <Text style={[styles.section, { color: p.ink }]}>Nova lista de compras</Text>
         <View style={styles.row}>
@@ -537,7 +558,9 @@ function HomeScreen({
 
       {open.length === 0 && (
         <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
-          Nenhuma lista aberta. Crie a primeira acima.
+          {search.trim()
+            ? `Nenhuma lista com “${search.trim()}”.`
+            : 'Nenhuma lista aberta. Crie a primeira acima.'}
         </Text>
       )}
       {open.map((l) => (
@@ -581,44 +604,51 @@ function HomeScreen({
 
 // ---------- dentro de uma lista ----------
 function ListScreen({
-  palette: p, list, onBack, onChange, onDelete, onScanner,
+  palette: p, list, data, onBack, onChange, onDelete, onScanner,
 }: {
-  palette: Palette; list: ShopList; onBack: () => void;
+  palette: Palette; list: ShopList; data: AppData; onBack: () => void;
   onChange: (fn: (l: ShopList) => ShopList) => void;
-  onDelete: () => void; onScanner: (m: ScannerMode) => void;
+  onDelete: () => void; onScanner: () => void;
 }) {
   const readOnly = !!list.finishedAt;
   const [sort, setSort] = useState<SortMode>('added');
   const [name, setName] = useState('');
   const [priceText, setPriceText] = useState('');
   const [qty, setQty] = useState(1);
+  const [sizeText, setSizeText] = useState('');
+  const [unitText, setUnitText] = useState('');
   const [editing, setEditing] = useState<Item | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [confirmDeleteList, setConfirmDeleteList] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [listName, setListName] = useState(list.name);
   const items = useMemo(() => sortItems(list.items, sort), [list.items, sort]);
+  const suggestions = useMemo(
+    () => (editing ? [] : itemSuggestions(data, name)), [data, name, editing]);
 
   const submitItem = () => {
     const n = name.trim(); const price = parseMoney(priceText);
     if (!n || price == null) return;
+    const det = detectUnit(n);
+    const size = sizeText.trim() || det.size;
+    const unit = unitText.trim() || det.unit;
     if (editing) {
       onChange((l) => ({
         ...l,
         items: l.items.map((i) => i.id === editing.id
-          ? { ...i, name: n, price, qty, ...detectUnit(n) } : i),
+          ? { ...i, name: n, price, qty, size, unit } : i),
       }));
       setEditing(null);
     } else {
       onChange((l) => ({
         ...l,
         items: [...l.items, {
-          id: uid(), name: n, price, qty, ...detectUnit(n),
+          id: uid(), name: n, price, qty, size, unit,
           bought: false, createdAt: Date.now(),
         }],
       }));
     }
-    setName(''); setPriceText(''); setQty(1);
+    setName(''); setPriceText(''); setQty(1); setSizeText(''); setUnitText('');
   };
 
   return (
@@ -657,18 +687,14 @@ function ListScreen({
 
         {!readOnly && (
           <>
-            <View style={styles.row}>
-              <Pressable style={[styles.scanBtn, { backgroundColor: p.accent }]}
-                onPress={() => onScanner('barcode')}>
-                <Icon name="barcode" color={p.onAccent} size={26} />
-                <Text style={{ color: p.onAccent, fontWeight: '800' }}>Código de barras</Text>
-              </Pressable>
-              <Pressable style={[styles.scanBtn, { backgroundColor: p.accentDark }]}
-                onPress={() => onScanner('label')}>
-                <Icon name="tag" color="#fff" size={26} />
-                <Text style={{ color: '#fff', fontWeight: '800' }}>Escanear etiqueta</Text>
-              </Pressable>
-            </View>
+            <Pressable style={[styles.scanBtn, { backgroundColor: p.accent }]}
+              onPress={onScanner}>
+              <Icon name="tag" color={p.onAccent} size={26} />
+              <Text style={{ color: p.onAccent, fontWeight: '800' }}>Escanear etiqueta</Text>
+              <Text style={{ color: p.onAccent, fontSize: 12.5, opacity: 0.85 }}>
+                Aponte para a etiqueta da prateleira e confira
+              </Text>
+            </Pressable>
 
             <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
               <Text style={[styles.section, { color: p.ink }]}>
@@ -677,6 +703,23 @@ function ListScreen({
               <TextInput value={name} onChangeText={setName}
                 placeholder="Nome do produto (ex.: Arroz 5 kg)" placeholderTextColor={p.mut}
                 style={[styles.input, { color: p.ink, borderColor: p.line }]} />
+              {suggestions.length > 0 && (
+                <View style={styles.sortRow}>
+                  {suggestions.map((s) => (
+                    <Pressable key={s.name}
+                      onPress={() => {
+                        setName(s.name);
+                        setPriceText(s.price.toFixed(2).replace('.', ','));
+                        setSizeText(s.size); setUnitText(s.unit);
+                      }}
+                      style={[styles.sortChip, { backgroundColor: p.soft, borderColor: p.line }]}>
+                      <Text style={{ color: p.ink, fontSize: 12.5, fontWeight: '700' }}>
+                        {s.name} · {fmtBRL(s.price)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               <View style={styles.row}>
                 <TextInput value={priceText} onChangeText={setPriceText}
                   placeholder="Preço (ex.: 12,90)" placeholderTextColor={p.mut}
@@ -699,13 +742,19 @@ function ListScreen({
                   </Text>
                 </Pressable>
               </View>
-              {!!name.trim() && (
-                <Text style={[styles.note, { color: p.mut }]}>
-                  Unidade detectada: {detectUnit(name).size} {detectUnit(name).unit}
-                </Text>
-              )}
+              <View style={styles.row}>
+                <TextInput value={sizeText} onChangeText={setSizeText}
+                  placeholder={detectUnit(name).size
+                    ? `Tamanho (${detectUnit(name).size})` : 'Tamanho (ex.: 5)'}
+                  placeholderTextColor={p.mut} keyboardType="decimal-pad"
+                  style={[styles.input, styles.flex, { color: p.ink, borderColor: p.line }]} />
+                <TextInput value={unitText} onChangeText={setUnitText}
+                  placeholder={`Unidade (${detectUnit(name).unit})`}
+                  placeholderTextColor={p.mut}
+                  style={[styles.input, styles.flex, { color: p.ink, borderColor: p.line }]} />
+              </View>
               {editing && (
-                <Pressable onPress={() => { setEditing(null); setName(''); setPriceText(''); setQty(1); }}>
+                <Pressable onPress={() => { setEditing(null); setName(''); setPriceText(''); setQty(1); setSizeText(''); setUnitText(''); }}>
                   <Text style={{ color: p.mut, fontWeight: '600' }}>Cancelar edição</Text>
                 </Pressable>
               )}
@@ -729,7 +778,7 @@ function ListScreen({
 
         {items.length === 0 && (
           <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
-            Nenhum item ainda. Adicione acima ou escaneie um produto.
+            Nenhum item ainda. Adicione acima ou escaneie a etiqueta.
           </Text>
         )}
         {items.map((i) => (
@@ -754,7 +803,6 @@ function ListScreen({
               <Text style={[styles.note, { color: p.mut }]}>
                 {fmtBRL(i.price)} × {i.qty}
                 {i.size ? ` · ${i.size} ${i.unit}` : ` · ${i.unit}`}
-                {i.barcode ? ` · cód. ${i.barcode}` : ''}
               </Text>
             </View>
             <Text style={[styles.listTotal, { color: p.accentDark }]}>{fmtBRL(itemTotal(i))}</Text>
@@ -763,6 +811,7 @@ function ListScreen({
                 <Pressable onPress={() => {
                   setEditing(i); setName(i.name);
                   setPriceText(i.price.toFixed(2).replace('.', ',')); setQty(i.qty);
+                  setSizeText(i.size); setUnitText(i.unit);
                 }}>
                   <Text style={{ color: p.accent, fontWeight: '700', fontSize: 13 }}>Editar</Text>
                 </Pressable>
@@ -959,7 +1008,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1, paddingVertical: 11,
   },
   scanBtn: {
-    flex: 1, borderRadius: 18, paddingVertical: 16, alignItems: 'center', gap: 7,
+    borderRadius: 18, paddingVertical: 16, alignItems: 'center', gap: 7,
   },
   qtyBox: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   qtyBtn: {

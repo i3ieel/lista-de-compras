@@ -1,6 +1,6 @@
-// Lista de Compras (beta) — tipos e regras puras, reaproveitadas da base
-// do site: itens com preço/quantidade/unidade automática, totais,
-// ordenação, finalizar compra e aprendizado de código de barras.
+// Lista de Compras (beta) — tipos e regras puras: itens com
+// preço/quantidade/unidade automática, totais, ordenação, finalizar
+// compra, sugestões do histórico e leitura de etiqueta.
 export interface Item {
   id: string;
   name: string;
@@ -9,7 +9,6 @@ export interface Item {
   size: string; // ex.: "5", "500", "1"
   unit: string; // ex.: "kg", "g", "L", "ml", "un"
   bought: boolean;
-  barcode?: string;
   createdAt: number;
 }
 export interface ShopList {
@@ -19,19 +18,10 @@ export interface ShopList {
   createdAt: number;
   finishedAt: number | null; // null = aberta
 }
-export interface LearnedProduct {
-  barcode: string;
-  name: string;
-  size: string;
-  unit: string;
-  lastPrice: number | null;
-  updatedAt: number;
-}
 export interface AppData {
   lists: ShopList[];
-  learned: Record<string, LearnedProduct>;
 }
-export const emptyData = (): AppData => ({ lists: [], learned: {} });
+export const emptyData = (): AppData => ({ lists: [] });
 export const uid = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -87,16 +77,48 @@ export function sortItems(items: Item[], mode: SortMode): Item[] {
   const arr = [...items];
   switch (mode) {
     case 'alpha':
-      return arr.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      arr.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')); break;
     case 'price-asc':
-      return arr.sort((a, b) => a.price - b.price);
+      arr.sort((a, b) => a.price - b.price); break;
     case 'price-desc':
-      return arr.sort((a, b) => b.price - a.price);
+      arr.sort((a, b) => b.price - a.price); break;
     case 'qty-desc':
-      return arr.sort((a, b) => b.qty - a.qty);
+      arr.sort((a, b) => b.qty - a.qty); break;
     default:
-      return arr.sort((a, b) => a.createdAt - b.createdAt);
+      arr.sort((a, b) => a.createdAt - b.createdAt);
   }
+  // Comprado vai para o fim, mantendo a ordenação escolhida.
+  return [...arr.filter((i) => !i.bought), ...arr.filter((i) => i.bought)];
+}
+
+export interface ItemSuggestion {
+  name: string; price: number; size: string; unit: string; uses: number;
+}
+const normName = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** Itens já usados nas listas (abertas e finalizadas), para sugerir
+ *  enquanto digita: nome, último preço e unidade conhecidos. */
+export function itemSuggestions(data: AppData, query: string): ItemSuggestion[] {
+  const q = normName(query);
+  if (q.length < 2) return [];
+  const byName = new Map<string, ItemSuggestion & { at: number }>();
+  for (const list of data.lists) {
+    for (const i of list.items) {
+      const key = normName(i.name);
+      if (!key.includes(q) || key === q) continue;
+      const cur = byName.get(key);
+      if (!cur) {
+        byName.set(key, { name: i.name, price: i.price, size: i.size, unit: i.unit, uses: 1, at: i.createdAt });
+      } else {
+        cur.uses += 1;
+        if (i.createdAt >= cur.at) { cur.price = i.price; cur.size = i.size; cur.unit = i.unit; cur.at = i.createdAt; }
+      }
+    }
+  }
+  return [...byName.values()]
+    .sort((a, b) => b.uses - a.uses || b.at - a.at)
+    .slice(0, 5)
+    .map(({ at, ...s }) => s);
 }
 
 /** Normaliza dados vindos da nuvem/local (versões antigas não quebram). */
@@ -116,65 +138,14 @@ export function normalizeData(raw: any): AppData {
               size: String(i.size ?? ''),
               unit: String(i.unit ?? 'un'),
               bought: !!i.bought,
-              barcode: i.barcode ? String(i.barcode) : undefined,
               createdAt: Number(i.createdAt) || Date.now(),
             }))
           : [],
       }))
     : [];
-  const learned: Record<string, LearnedProduct> = {};
-  if (raw?.learned && typeof raw.learned === 'object') {
-    for (const [k, v] of Object.entries<any>(raw.learned)) {
-      if (v && typeof v.name === 'string') {
-        learned[k] = {
-          barcode: k, name: v.name, size: String(v.size ?? ''),
-          unit: String(v.unit ?? 'un'),
-          lastPrice: v.lastPrice == null ? null : Number(v.lastPrice),
-          updatedAt: Number(v.updatedAt) || 0,
-        };
-      }
-    }
-  }
-  return { lists, learned };
-}
-
-// ---------- Código de barras: Open Food Facts (+ irmãos) ----------
-export interface BarcodeHit {
-  name: string; size: string; unit: string; source: 'aprendido' | 'banco';
-}
-const OFF_HOSTS = [
-  'https://world.openfoodfacts.org',
-  'https://world.openproductsfacts.org',
-  'https://world.openbeautyfacts.org',
-];
-export async function lookupBarcodeOnline(code: string): Promise<BarcodeHit | null> {
-  for (const host of OFF_HOSTS) {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 7000);
-      const res = await fetch(
-        `${host}/api/v2/product/${encodeURIComponent(code)}.json` +
-          '?fields=product_name,product_name_pt,brands,quantity,product_quantity,product_quantity_unit',
-        { headers: { 'user-agent': 'ListaDeComprasBeta/0.1 (Gabriel)' }, signal: ctrl.signal },
-      ).finally(() => clearTimeout(timer));
-      if (!res.ok) continue;
-      const j: any = await res.json().catch(() => null);
-      const p = j?.product;
-      if (!p) continue;
-      const base = String(p.product_name_pt || p.product_name || '').trim();
-      if (!base) continue;
-      const brand = String(p.brands || '').split(',')[0].trim();
-      const qtyText = String(p.quantity || '').trim();
-      let name = brand && !base.toLowerCase().includes(brand.toLowerCase())
-        ? `${base} ${brand}` : base;
-      if (qtyText && !name.toLowerCase().includes(qtyText.toLowerCase())) {
-        name = `${name} ${qtyText}`;
-      }
-      const det = detectUnit(name);
-      return { name, size: det.size, unit: det.unit, source: 'banco' };
-    } catch { /* tenta o próximo banco */ }
-  }
-  return null;
+  // Dados antigos podem trazer campos removidos (ex.: código de
+  // barras); eles são simplesmente ignorados, sem quebrar as listas.
+  return { lists };
 }
 
 // ---------- Etiqueta: texto lido -> nome/preço/unidade ----------
@@ -188,8 +159,11 @@ export interface LabelHit { name: string; price: number | null; size: string; un
  */
 export function parseLabelText(text: string): LabelHit {
   const raw = String(text ?? '');
-  const prices = [...raw.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/gi)]
+  const withSymbol = [...raw.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/gi)]
     .map((m) => parseMoney(m[1])).filter((v): v is number => v != null);
+  const plain = [...raw.matchAll(/\b(\d{1,3}(?:\.\d{3})*,\d{2})\b/g)]
+    .map((m) => parseMoney(m[1])).filter((v): v is number => v != null && v > 0);
+  const prices = withSymbol.length ? withSymbol : plain;
   const price = prices.length ? Math.max(...prices) : null;
   const lines = raw.split(/\r?\n/).map((l) => l.trim())
     .filter((l) => l.length >= 3 && !/R\$/i.test(l)

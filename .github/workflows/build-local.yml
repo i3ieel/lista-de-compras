@@ -49,6 +49,11 @@ jobs:
 
           // Assinatura de release com a chave própria da Lista de Compras (secrets).
           android {
+              defaultConfig {
+                  // Sem bibliotecas x86/x86_64 (só emulador): APK menor,
+                  // compatível com celulares arm64 e arm de 32 bits.
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+              }
               signingConfigs {
                   release {
                       storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
@@ -73,6 +78,7 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs Lista-de-Compras.apk | grep -iE "SHA-1 digest|SHA-256 digest"
           ls -lh Lista-de-Compras.apk
+          unzip -l Lista-de-Compras.apk | grep -oE "lib/[^/]+" | sort -u
       - name: Remove keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/keystore.p12"

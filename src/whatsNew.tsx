@@ -19,24 +19,27 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.1 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Esta é a primeira versão beta da Lista de Compras como aplicativo de verdade, a partir do site. Ainda é uma versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
+/** Notas embutidas da 0.1.0-beta.2 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, montada de forma mais profissional. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
 
 ## Novo
 
-- Aplicativo nativo (beta): a Lista de Compras agora instala no celular e atualiza dentro do próprio aplicativo, sem precisar baixar arquivo por fora.
-- Login com Google ou e-mail e senha, com a conta lembrada neste aparelho.
-- Suas listas na nuvem: entram na sua conta e voltam ao trocar de celular ou reinstalar.
-- Código de barras contínuo: aponte a câmera e vá lendo os produtos um atrás do outro, com nome buscado automaticamente.
-- Escanear etiqueta: fotografe a etiqueta da prateleira e o aplicativo lê o nome e o preço para você.
-- Temas festivos com paisagem animada, que mudam conforme a época do ano.
-- Atualização dentro do aplicativo: quando sair uma versão nova (beta ou estável), o aplicativo avisa ao abrir e na barra de notificações, baixa com progresso real e instala mantendo sua conta e suas listas.
+- Busca de listas na tela inicial, para achar uma lista pelo nome.
+- Sugestões ao digitar o item: o aplicativo lembra do que você já comprou, com o último preço e a unidade, e preenche para você.
+- Histórico nas Finalizadas: média das últimas compras e quanto a última variou em relação à anterior.
+- Depois de escanear uma etiqueta, dá para escanear outra sem sair da tela, com contador dos itens adicionados.
 
 ## Melhorado
 
-- Listas com nome, quantidade de itens, total e data nos cards da tela inicial.
-- Itens com preço, quantidade e detecção automática da unidade, com ordenação e totais automáticos.
-- Finalizar compra com confirmação: a compra sai da tela inicial com data e hora, fica guardada para consulta e pode ser reaberta.`;
+- Escanear etiqueta mais simples: leitura, confirmação e correção manual na mesma tela, com a foto descartada e sem ir para a galeria.
+- Adicionar item mais rápido, com nome, preço, quantidade, tamanho e unidade na mesma tela.
+- Item marcado como comprado vai para o fim da lista, e os totais da lista e do carrinho ficam sempre visíveis.
+- Aplicativo mais leve para baixar e instalar.
+- Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.
+
+## Removido
+
+- Código de barras: saiu por completo, porque não funcionava do jeito esperado. O escanear etiqueta continua.`
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE

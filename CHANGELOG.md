@@ -1,5 +1,29 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.2 (2026-12-26) — montada de forma mais profissional
+
+### Novo
+- Busca de listas na tela inicial.
+- Sugestões de itens já comprados ao digitar, com último preço e
+  unidade preenchidos.
+- Histórico nas Finalizadas: média das últimas compras e variação
+  da última em relação à anterior.
+- Escanear outra etiqueta sem sair da tela, com contador da sessão.
+
+### Melhorado
+- Escanear etiqueta com confirmação e correção manual mais simples;
+  foto descartada, nunca vai para a galeria.
+- Adicionar/editar item com nome, preço, quantidade, tamanho e
+  unidade editáveis na mesma tela.
+- Item comprado vai para o fim; totais da lista e do carrinho sempre
+  visíveis.
+- APK mais leve (sem bibliotecas de emulador).
+- Dados, conta e login da beta.1 preservados na atualização.
+
+### Removido
+- Código de barras por completo (botão, câmera contínua, leitura e
+  aprendizado), a pedido do Gabriel: não funcionava como ele queria.
+
 ## 0.1.0-beta.1 (2026-12-26) — primeira versão beta
 
 ### Novo
