@@ -88,17 +88,17 @@ jobs:
 
           # Confere o SHA-1; cadastra se nao entrou na criacao
           detail = call("GET", f"/projects/{PROJECT}/androidApps/{app_id}")
-          hashes = [h.upper() for h in detail.get("sha1Hashes", [])]
+          hashes = [h.upper().replace(":","") for h in detail.get("sha1Hashes", [])]
           print("SHA-1 cadastrados:", hashes)
-          if SHA1.upper() not in hashes:
+          if SHA1.upper().replace(":","") not in hashes:
               print("Cadastrando SHA-1 via androidApps/{appId}/sha ...")
               created = call("POST", f"/projects/{PROJECT}/androidApps/{app_id}/sha",
-                             {"sha1Hash": SHA1})
+                             {"shaHash": SHA1, "certType": "SHA_1"})
               print("SHA cadastrado:", json.dumps(created))
               detail = call("GET", f"/projects/{PROJECT}/androidApps/{app_id}")
-              hashes = [h.upper() for h in detail.get("sha1Hashes", [])]
+              hashes = [h.upper().replace(":","") for h in detail.get("sha1Hashes", [])]
               print("SHA-1 apos cadastro:", hashes)
-          if SHA1.upper() not in hashes:
+          if SHA1.upper().replace(":","") not in hashes:
               print("ERRO: SHA-1 nao consta no app apos cadastro.")
               sys.exit(1)
 
