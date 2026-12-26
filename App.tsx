@@ -24,9 +24,7 @@ import {
   groupItems, itemSuggestions, itemTotal, listColorHex, listIconId,
   listTotal, normalizeData, parseMoney, sortItems, uid,
 } from './src/lib';
-import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useAudioPlayer } from 'expo-audio';
 import {
   Palette, THEME_LIST, ThemeChoice, ThemeId, greetingFor, loadThemeChoice,
   paletteFor, resolveTheme, saveThemeChoice,
@@ -420,6 +418,20 @@ export default function App() {
   const updateList = (id: string, fn: (l: ShopList) => ShopList) =>
     persist({ ...data, lists: data.lists.map((l) => (l.id === id ? fn(l) : l)) });
 
+  // Profundidade de cada tela para saber se está avançando ou voltando.
+  // HOTFIX beta.6: estes hooks precisam ficar ANTES do retorno de
+  // carregamento. Na beta.5 eles ficavam depois: no primeiro quadro
+  // (carregando) o React contava menos hooks e, ao terminar de
+  // carregar, quebrava com "Rendered more hooks than during the
+  // previous render" — o app fechava antes de abrir.
+  const depth = !user ? 0
+    : scanner && openList ? 3
+      : settingsPage ? (settingsPage === 'menu' ? 1 : 2)
+        : openList ? 1 : 0;
+  const prevDepthRef = useRef(depth);
+  const direction: 1 | -1 = depth >= prevDepthRef.current ? 1 : -1;
+  useEffect(() => { prevDepthRef.current = depth; }, [depth]);
+
   if (user === undefined || !loaded) {
     return (
       <View style={[styles.fill, styles.center, { backgroundColor: p.bg }]}>
@@ -440,15 +452,6 @@ export default function App() {
     : scanner && openList ? 'scanner'
       : settingsPage ? `config-${settingsPage}`
         : openList ? `lista-${openList.id}` : 'home';
-  // Profundidade de cada tela para saber se está avançando ou voltando.
-  const depth = !user ? 0
-    : scanner && openList ? 3
-      : settingsPage ? (settingsPage === 'menu' ? 1 : 2)
-        : openList ? 1 : 0;
-  const prevDepthRef = useRef(depth);
-  const direction: 1 | -1 = depth >= prevDepthRef.current ? 1 : -1;
-  useEffect(() => { prevDepthRef.current = depth; }, [depth]);
-
   return (
     <View style={[styles.fill, { backgroundColor: p.bg }]}>
       <StatusBar style={dark ? 'light' : 'dark'} />
@@ -943,10 +946,20 @@ function ListScreen({
   const groups = useMemo(
     () => (prefs.groupCategories ? groupItems(list.items, sort) : null),
     [list.items, sort, prefs.groupCategories]);
-  const popPlayer = useAudioPlayer(require('./assets/pop.wav'));
+  // Som carregado só ao marcar o primeiro item: o módulo nativo de
+  // áudio não entra no caminho de abertura do app (hotfix beta.6).
+  const popPlayerRef = useRef<any>(null);
   const playPop = () => {
     if (!prefs.markSound) return;
-    try { popPlayer.seekTo(0); popPlayer.play(); } catch {}
+    try {
+      if (!popPlayerRef.current) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { createAudioPlayer } = require('expo-audio');
+        popPlayerRef.current = createAudioPlayer(require('./assets/pop.wav'));
+      }
+      popPlayerRef.current.seekTo(0);
+      popPlayerRef.current.play();
+    } catch {}
   };
   const suggestions = useMemo(
     () => (editing || !prefs.suggestions ? [] : itemSuggestions(data, name)),
@@ -1715,6 +1728,9 @@ function SettingsScreen({
                     backgroundColor: p.accent, opacity: pressed ? 0.85 : 1,
                   }]}
                   onPress={async () => {
+                    // Carregado só ao tocar: fora do caminho de abertura.
+                    // eslint-disable-next-line @typescript-eslint/no-require-imports
+                    const ImagePicker = require('expo-image-picker');
                     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
                     if (!perm.granted) { setMsg('Permita o acesso às fotos para escolher o fundo.'); return; }
                     const res = await ImagePicker.launchImageLibraryAsync({

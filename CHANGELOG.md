@@ -1,5 +1,18 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.6 (2026-12-26) — correção urgente: app fechava ao abrir
+
+### Corrigido
+- Crash na abertura introduzido na beta.5: hooks de profundidade
+  de tela (useRef/useEffect da transição) ficavam depois do
+  retorno condicional de carregamento no App; ao terminar de
+  carregar, o React quebrava com "Rendered more hooks than during
+  the previous render" e o app voltava para a tela inicial.
+  Hooks movidos para antes do retorno.
+- Som ao marcar item (expo-audio) e foto de fundo
+  (expo-image-picker) agora são carregados só ao usar, fora do
+  caminho de abertura, com fallback silencioso. Funções mantidas.
+
 ## 0.1.0-beta.5 (2026-12-26) — correções do vídeo da beta.4
 
 ### Novo

@@ -19,25 +19,14 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.5 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, corrigindo os problemas que você viu no vídeo da beta.4. Ainda é versão de teste, e o seu retorno ajuda a corrigir nas próximas.
+/** Notas embutidas da 0.1.0-beta.6 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correção urgente da beta.5, que fechava antes de abrir em alguns aparelhos. Desculpa pelo susto: suas listas, conta e login continuam como estavam, nada foi perdido.
 
-## Novo
+## Corrigido
 
-- Itens agrupados por corredores do mercado: hortifruti, carnes, limpeza, bebidas e mais, na ordem de passar pegando. Dá para desligar em Personalização > Compras.
-- Cada lista com cor e ícone próprios, ao criar e ao editar, para reconhecer Casa, Churrasco e Trabalho de relance.
-- Foto da sua galeria como fundo do aplicativo, com véu para ler bem, em Personalização > Fundo e animações.
-- Som e vibração ao marcar item no carrinho, desligável nas personalizações.
-- Círculo com a foto do seu perfil na página principal: toque nele para abrir Perfil e conta. Nas Configurações ele não aparece, porque lá já tem o Perfil e conta.
-
-## Melhorado
-
-- Finalizadas e as classes da Personalização agora expandem e retraem de verdade, com a setinha girando suave e sem saltinho ao voltar.
-- Transições entre telas refeitas: avançar e voltar sem tela fantasma, sem textos misturados e sem piscada.
-- Saudação da tela inicial com animação limpa, sem letras apagadas.
-- Textos que estavam cortados agora cabem, e a engrenagem repetida dentro das Configurações saiu.
-- O card com nome e e-mail saiu do menu de Configurações.
-- Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.`
+- O aplicativo volta a abrir normalmente: a causa era a animação de transição contando errado a ordem interna da tela inicial ao terminar de carregar.
+- Som ao marcar item e foto de fundo continuam funcionando, agora carregados só quando você usa, fora do caminho de abertura.
+- Tudo que chegou na beta.5 continua: itens por corredores do mercado, cor e ícone por lista, foto de fundo da galeria, som e vibração ao marcar e círculo com sua foto na página principal.`
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE
