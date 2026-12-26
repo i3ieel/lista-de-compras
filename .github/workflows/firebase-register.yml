@@ -1,0 +1,129 @@
+name: Registrar app no Firebase (manual)
+# Registra com.gabriel.listadecompras no projeto calendario-de-escala-v1
+# usando a conta limitada biel-firebase-apps (sem chave, federação de
+# identidade confiando só em workflows de repositórios do dono i3ieel).
+# Papel mínimo: só registrar app, cadastrar SHA-1 e baixar a
+# configuração. Sem Auth de usuários, Firestore, regras ou cobrança.
+# Idempotente: se o app já existir, não duplica; só confere o SHA-1
+# e baixa o google-services.json, commitando no repositório.
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: write
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/610370187971/locations/global/workloadIdentityPools/github-biel/providers/github
+          service_account: biel-firebase-apps@calendario-de-escala-v1.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase
+      - name: Register Android app and download google-services.json
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, sys, time, urllib.error, urllib.request
+
+          PROJECT = "calendario-de-escala-v1"
+          PACKAGE = "com.gabriel.listadecompras"
+          DISPLAY = "Lista de Compras"
+          SHA1 = "D1:BA:57:99:A6:4B:6F:D5:51:E7:67:F3:20:85:9C:9C:0D:B3:2A:31"
+          BASE = "https://firebase.googleapis.com/v1beta1"
+          TOKEN = os.environ["ACCESS_TOKEN"]
+
+          def call(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(BASE + path, data=data, method=method)
+              req.add_header("Authorization", "Bearer " + TOKEN)
+              if data:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      return json.loads(resp.read().decode() or "{}")
+              except urllib.error.HTTPError as e:
+                  detail = e.read().decode(errors="replace")
+                  print(f"ERRO {method} {path} -> HTTP {e.code}")
+                  print(detail)
+                  sys.exit(1)
+
+          listing = call("GET", f"/projects/{PROJECT}/androidApps")
+          apps = listing.get("apps", [])
+          print("Apps Android existentes:", [a.get("packageName") for a in apps])
+          app = next((a for a in apps if a.get("packageName") == PACKAGE), None)
+
+          if app is None:
+              print(f"Criando {PACKAGE} com SHA-1...")
+              op = call("POST", f"/projects/{PROJECT}/androidApps", {
+                  "packageName": PACKAGE,
+                  "displayName": DISPLAY,
+                  "sha1Hashes": [SHA1],
+              })
+              op_name = op.get("name", "")
+              for _ in range(30):
+                  if op.get("done"):
+                      break
+                  time.sleep(5)
+                  op = call("GET", "/" + op_name)
+              if op.get("error"):
+                  print("ERRO na operacao de criacao:", json.dumps(op["error"]))
+                  sys.exit(1)
+              app = op.get("response") or {}
+              print("App criado:", app.get("appId"), app.get("name"))
+          else:
+              print("App ja existe, nao duplicar:", app.get("appId"), app.get("name"))
+
+          app_id = app.get("appId", "")
+          if not app_id:
+              # Re-lista para pegar o appId definitivo
+              listing = call("GET", f"/projects/{PROJECT}/androidApps")
+              app = next(a for a in listing.get("apps", []) if a.get("packageName") == PACKAGE)
+              app_id = app["appId"]
+
+          # Confere o SHA-1; cadastra se nao entrou na criacao
+          detail = call("GET", f"/projects/{PROJECT}/androidApps/{app_id}")
+          hashes = [h.upper() for h in detail.get("sha1Hashes", [])]
+          print("SHA-1 cadastrados:", hashes)
+          if SHA1.upper() not in hashes:
+              print("Cadastrando SHA-1 via androidApps/{appId}/sha ...")
+              created = call("POST", f"/projects/{PROJECT}/androidApps/{app_id}/sha",
+                             {"sha1Hash": SHA1})
+              print("SHA cadastrado:", json.dumps(created))
+              detail = call("GET", f"/projects/{PROJECT}/androidApps/{app_id}")
+              hashes = [h.upper() for h in detail.get("sha1Hashes", [])]
+              print("SHA-1 apos cadastro:", hashes)
+          if SHA1.upper() not in hashes:
+              print("ERRO: SHA-1 nao consta no app apos cadastro.")
+              sys.exit(1)
+
+          config = call("GET", f"/projects/{PROJECT}/androidApps/{app_id}/config")
+          contents = base64.b64decode(config["configFileContents"])
+          with open("google-services.json", "wb") as f:
+              f.write(contents)
+          parsed = json.loads(contents.decode())
+          print("google-services.json baixado. project_id:",
+                parsed.get("project_info", {}).get("project_id"))
+          for client in parsed.get("client", []):
+              info = client.get("client_info", {})
+              print("client package:",
+                    info.get("android_client_info", {}).get("package_name"),
+                    "mobilesdk_app_id:", info.get("mobilesdk_app_id"))
+          print("APP_ID=" + app_id)
+          PY
+      - name: Commit google-services.json
+        run: |
+          git config user.name "Biel (GitHub Actions)"
+          git config user.email "actions@github.com"
+          git add google-services.json
+          if git diff --cached --quiet; then
+            echo "google-services.json sem mudancas."
+          else
+            git commit -m "google-services.json do registro Firebase com.gabriel.listadecompras"
+            git push
+          fi
