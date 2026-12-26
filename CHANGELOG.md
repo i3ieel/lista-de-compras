@@ -1,5 +1,32 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.5 (2026-12-26) — correções do vídeo da beta.4
+
+### Novo
+- Círculo com a foto do perfil da conta (foto real do Google
+  quando houver; iniciais como reserva, nunca foto inventada)
+  somente na página principal, tocando abre Perfil e conta.
+  Nas Configurações o círculo não aparece.
+
+### Melhorado
+- Expansão corrigida de verdade: Finalizadas e as classes da
+  Personalização (Aparência, Fundo e animações, Tela e leitura,
+  Etiqueta e uso, Compras) expandem o conteúdo, com a setinha
+  girando 180° e sem saltinho ao retrair. A causa era medir o
+  conteúdo dentro do contêiner já colapsado em altura 0; agora a
+  medição é feita fora do recorte.
+- Animações de transição, expansão e retrocesso refeitas:
+  avançar entra da direita, voltar entra da esquerda, sem tela
+  fantasma sobreposta, sem textos misturados e sem piscada.
+- Saudação da tela inicial com animação limpa: nenhuma letra
+  apagada ou fora de ordem.
+- Textos cortados com "…" corrigidos (subtítulos cabem ou foram
+  encurtados com sentido) e cabeçalho da Personalização sem aperto.
+- Engrenagem repetida removida de dentro de Configurações,
+  Personalização, Perfil e Informações.
+- Card com nome e e-mail removido do menu de Configurações.
+- Dados, conta e login da beta.4 preservados.
+
 ## 0.1.0-beta.4 (2026-12-26) — etiqueta automática e Personalização
 
 ### Novo

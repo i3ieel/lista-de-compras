@@ -19,19 +19,20 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.4 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, com captura de etiqueta automática e personalização de verdade. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
+/** Notas embutidas da 0.1.0-beta.5 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, corrigindo os problemas que você viu no vídeo da beta.4. Ainda é versão de teste, e o seu retorno ajuda a corrigir nas próximas.
 
 ## Novo
 
-- Escanear etiqueta agora é automático: aponte para a etiqueta que o aplicativo identifica e captura sozinho, você confirma nome, preço e quantidade, salva e ele já volta para capturar a próxima, repetindo até você cancelar. O botão de fotografar continua lá.
-- Configurações com aba própria de Personalização, organizada por classes: tema festivo, claro ou escuro, cor de destaque, paisagem de fundo e intensidade, animações, espaçamento, tamanho das letras, captura automática e sensibilidade, vibração, sugestões, ordenação padrão e confirmação ao finalizar.
-- A escolha de temas saiu da tela inicial e mora em Configurações > Personalização. A engrenagem abre as Configurações.
+- Círculo com a foto do seu perfil na página principal: toque nele para abrir Perfil e conta. Nas Configurações ele não aparece, porque lá já tem o Perfil e conta.
 
 ## Melhorado
 
-- Animações de expandir e retrair corrigidas: sem aquele saltinho ao voltar para a posição original.
-- Engrenagem de configurações redesenhada, reconhecível de verdade.
+- Finalizadas e as classes da Personalização agora expandem e retraem de verdade, com a setinha girando suave e sem saltinho ao voltar.
+- Transições entre telas refeitas: avançar e voltar sem tela fantasma, sem textos misturados e sem piscada.
+- Saudação da tela inicial com animação limpa, sem letras apagadas.
+- Textos que estavam cortados agora cabem, e a engrenagem repetida dentro das Configurações saiu.
+- O card com nome e e-mail saiu do menu de Configurações.
 - Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.`
 
 /**

@@ -13,7 +13,7 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo, Animated, AppState, BackHandler, Easing, Modal,
-  Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, Vibration,
+  Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, Vibration,
   View, useColorScheme,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -51,24 +51,31 @@ const LOCAL_KEY = 'lista-compras:data:v1';
 const LOCAL_SAVED_KEY = 'lista-compras:data-saved-at:v1';
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
-// ---------- entrada suave de tela (conteúdo, não ícones) ----------
+// ---------- transição de tela sem fantasma ----------
+// A versão antiga trocava o conteúdo e só DEPOIS (no efeito) zerava a
+// opacidade: o primeiro quadro da tela nova aparecia cheio, sumia e
+// voltava — o "fantasma" com textos misturados. Agora cada tela monta
+// já com os valores iniciais certos (opacidade 0, deslocada para o
+// lado de onde vem) e anima uma vez: avançar entra da direita, voltar
+// entra da esquerda, sem piscada nem duplicação.
 function ScreenFade({
-  screenKey, reducedMotion, children,
+  direction, reducedMotion, children,
 }: {
-  screenKey: string; reducedMotion: boolean; children: React.ReactNode;
+  direction: 1 | -1; reducedMotion: boolean; children: React.ReactNode;
 }) {
   const fade = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const rise = useRef(new Animated.Value(reducedMotion ? 0 : 14)).current;
+  const slide = useRef(new Animated.Value(reducedMotion ? 0 : direction * 26)).current;
   useEffect(() => {
-    if (reducedMotion) { fade.setValue(1); rise.setValue(0); return; }
-    fade.setValue(0); rise.setValue(14);
-    Animated.parallel([
-      Animated.timing(fade, { toValue: 1, duration: 380, easing: EASE, useNativeDriver: true }),
-      Animated.timing(rise, { toValue: 0, duration: 460, easing: EASE, useNativeDriver: true }),
-    ]).start();
-  }, [screenKey, reducedMotion, fade, rise]);
+    if (reducedMotion) return;
+    const anim = Animated.parallel([
+      Animated.timing(fade, { toValue: 1, duration: 300, easing: EASE, useNativeDriver: true }),
+      Animated.timing(slide, { toValue: 0, duration: 380, easing: EASE, useNativeDriver: true }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [reducedMotion, fade, slide]);
   return (
-    <Animated.View style={[styles.fill, { opacity: fade, transform: [{ translateY: rise }] }]}>
+    <Animated.View style={[styles.fill, { opacity: fade, transform: [{ translateX: slide }] }]}>
       {children}
     </Animated.View>
   );
@@ -125,10 +132,15 @@ function ExpandPanel({
       pointerEvents={open ? 'auto' : 'none'}
       accessibilityElementsHidden={!open}
       importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
-      <View onLayout={(e) => {
-        const h = Math.round(e.nativeEvent.layout.height);
-        if (h > 0 && Math.abs(h - contentH) > 1) setContentH(h);
-      }}>
+      {/* Conteúdo absoluto: mede a altura natural FORA do recorte.
+          Medir dentro do contêiner colapsado (altura 0) deixava a
+          altura medida em 0 e o painel nunca expandia (bug beta.4). */}
+      <View
+        style={{ position: 'absolute', top: 0, left: 0, right: 0 }}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          if (h > 0 && Math.abs(h - contentH) > 1) setContentH(h);
+        }}>
         {children}
       </View>
     </Animated.View>
@@ -425,6 +437,14 @@ export default function App() {
     : scanner && openList ? 'scanner'
       : settingsPage ? `config-${settingsPage}`
         : openList ? `lista-${openList.id}` : 'home';
+  // Profundidade de cada tela para saber se está avançando ou voltando.
+  const depth = !user ? 0
+    : scanner && openList ? 3
+      : settingsPage ? (settingsPage === 'menu' ? 1 : 2)
+        : openList ? 1 : 0;
+  const prevDepthRef = useRef(depth);
+  const direction: 1 | -1 = depth >= prevDepthRef.current ? 1 : -1;
+  useEffect(() => { prevDepthRef.current = depth; }, [depth]);
 
   return (
     <View style={[styles.fill, { backgroundColor: p.bg }]}>
@@ -438,7 +458,7 @@ export default function App() {
             reducedMotion={reducedMotion || !prefs.sceneryAnimation} />
         </View>
       )}
-      <ScreenFade screenKey={screenKey} reducedMotion={reducedMotion}>
+      <ScreenFade key={screenKey} direction={direction} reducedMotion={reducedMotion}>
         {!user ? (
           <LoginScreen palette={p} />
         ) : scanner && openList ? (
@@ -479,6 +499,8 @@ export default function App() {
             reducedMotion={reducedMotion} prefs={prefs} scale={scale} gap={gap}
             setPanel={setPanel}
             onOpenList={setOpenListId}
+            user={user}
+            onProfile={() => setSettingsPage('perfil')}
             onSettings={() => setSettingsPage('menu')}
             persist={persist}
           />
@@ -601,15 +623,19 @@ function LoginScreen({ palette: p }: { palette: Palette }) {
 // ---------- tela inicial ----------
 function HomeScreen({
   palette: p, theme, data, panel, reducedMotion, prefs, scale, gap,
-  setPanel, onOpenList, onSettings, persist,
+  setPanel, onOpenList, user, onProfile, onSettings, persist,
 }: {
   palette: Palette; theme: ThemeId; data: AppData;
   panel: 'finalizadas' | null; reducedMotion: boolean;
   prefs: Prefs; scale: number; gap: number;
   setPanel: (v: 'finalizadas' | null) => void;
   onOpenList: (id: string) => void;
+  user: CloudUser; onProfile: () => void;
   onSettings: () => void; persist: (d: AppData) => void;
 }) {
+  const [photoOk, setPhotoOk] = useState(true);
+  const initials = (user.displayName || user.email || '?')
+    .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
   const [newName, setNewName] = useState('');
   const [search, setSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ShopList | null>(null);
@@ -643,6 +669,25 @@ function HomeScreen({
             {' · '}total {fmtBRL(totalOpen)}
           </Text>
         </View>
+        {/* Círculo com a foto da conta: só aqui na página principal.
+            Nas Configurações ele não aparece (já há Perfil e conta). */}
+        <Pressable
+          onPress={onProfile}
+          accessibilityRole="button"
+          accessibilityLabel="Perfil e conta"
+          style={({ pressed }) => [styles.avatarCircle, {
+            backgroundColor: p.accent, borderColor: p.line,
+            opacity: pressed ? 0.8 : 1,
+          }]}>
+          {user.photoURL && photoOk ? (
+            <Image source={{ uri: user.photoURL }} style={styles.avatarPhoto}
+              onError={() => setPhotoOk(false)} />
+          ) : (
+            <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 16 }}>
+              {initials}
+            </Text>
+          )}
+        </Pressable>
         <Pressable
           onPress={onSettings}
           accessibilityRole="button"
@@ -1356,7 +1401,7 @@ function PrefClass({
         </View>
         <View style={styles.flex}>
           <Text style={[styles.prefTitle, { color: p.ink }]}>{title}</Text>
-          <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>{subtitle}</Text>
+          <Text style={[styles.note, { color: p.mut }]} numberOfLines={2}>{subtitle}</Text>
         </View>
         <Animated.View style={{ transform: [{ rotate }] }}>
           <Icon name="chevronDown" color={p.mut} size={18} />
@@ -1399,13 +1444,10 @@ function SettingsScreen({
   const [msg, setMsg] = useState('');
   const [openClass, setOpenClass] = useState<string | null>('aparencia');
   const toggleClass = (id: string) => setOpenClass(openClass === id ? null : id);
-  const initials = (user.displayName || user.email || '?')
-    .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
-
   const titles: Record<SettingsPage, { title: string; subtitle: string }> = {
     menu: { title: 'Configurações', subtitle: 'Personalização, conta e informações' },
     perfil: { title: 'Perfil e conta', subtitle: 'Sua conta e seus dados na nuvem' },
-    personalizacao: { title: 'Personalização', subtitle: 'Tema, fundo, animações e uso, do seu jeito' },
+    personalizacao: { title: 'Personalização', subtitle: 'Tema, fundo e animações' },
     info: { title: 'Informações', subtitle: 'Versão, segurança e novidades' },
   };
   const head = titles[page];
@@ -1435,36 +1477,15 @@ function SettingsScreen({
       <View style={styles.headerRow}>
         <BackButton palette={p} onPress={page === 'menu' ? onBack : () => setPage('menu')} />
         <View style={styles.flex}>
-          <View style={styles.titleRow}>
-            <Text style={[styles.h1, { color: p.ink, fontSize: 25 * scale }]}>{head.title}</Text>
-            <BetaBadge palette={p} />
-          </View>
+          <Text style={[styles.h1, { color: p.ink, fontSize: 25 * scale }]}>{head.title}</Text>
           <Text style={[styles.note, { color: p.mut }]}>{head.subtitle}</Text>
-        </View>
-        <View style={[styles.backBtn, { backgroundColor: p.soft, borderColor: p.line }]}>
-          <Icon name="gear" color={p.accentDark} size={23} />
         </View>
       </View>
 
       {page === 'menu' && (
         <>
-          <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
-            <View style={styles.row}>
-              <View style={[styles.avatar, { backgroundColor: p.accent }]}>
-                <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 19 }}>{initials}</Text>
-              </View>
-              <View style={styles.flex}>
-                <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>
-                  {user.displayName || 'Sem nome'}
-                </Text>
-                <Text style={[styles.note, { color: p.mut }]} numberOfLines={1}>
-                  {user.email ?? ''}
-                </Text>
-              </View>
-            </View>
-          </View>
           {menuRow('palette', 'Personalização',
-            'Tema festivo, claro ou escuro, paisagem, animações e captura de etiqueta',
+            'Tema, fundo, animações e etiqueta',
             'personalizacao')}
           {menuRow('user', 'Perfil e conta',
             'Seus dados na nuvem, sair da conta e apagar conta',
@@ -1478,7 +1499,7 @@ function SettingsScreen({
       {page === 'personalizacao' && (
         <>
           <PrefClass id="aparencia" icon="palette" title="Aparência"
-            subtitle="Tema festivo, claro ou escuro e cor de destaque"
+            subtitle="Tema, claro ou escuro e cor"
             open={openClass === 'aparencia'} palette={p} reducedMotion={reducedMotion}
             onToggle={toggleClass}>
             <View style={styles.prefBlock}>
@@ -1564,7 +1585,7 @@ function SettingsScreen({
           </PrefClass>
 
           <PrefClass id="fundo" icon="eye" title="Fundo e animações"
-            subtitle="Paisagem animada, saudação e movimento da tela"
+            subtitle="Paisagem, saudação e movimento"
             open={openClass === 'fundo'} palette={p} reducedMotion={reducedMotion}
             onToggle={toggleClass}>
             <PrefSwitch icon="tree" title="Paisagem de fundo"
@@ -1712,9 +1733,6 @@ function SettingsScreen({
         <>
           <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line }]}>
             <View style={styles.row}>
-              <View style={[styles.avatar, { backgroundColor: p.accent }]}>
-                <Text style={{ color: p.onAccent, fontWeight: '900', fontSize: 19 }}>{initials}</Text>
-              </View>
               <View style={styles.flex}>
                 <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>
                   {user.displayName || 'Sem nome'}
@@ -2007,6 +2025,11 @@ const styles = StyleSheet.create({
     width: 54, height: 54, borderRadius: 18,
     alignItems: 'center', justifyContent: 'center',
   },
+  avatarCircle: {
+    width: 44, height: 44, borderRadius: 22, borderWidth: 1,
+    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+  },
+  avatarPhoto: { width: 44, height: 44, borderRadius: 22 },
   menuRow: {
     borderTopWidth: 1, paddingTop: 13, minHeight: 52,
     flexDirection: 'row', alignItems: 'center', gap: 11,

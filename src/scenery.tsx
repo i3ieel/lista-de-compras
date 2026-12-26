@@ -1006,8 +1006,9 @@ export function AnimatedGreeting({ text, color, animated = true }: {
   }, []);
 
   // Um único ciclo de ~4s: cada letra tem seu pico dentro do ciclo,
-  // formando a onda; piso de opacidade 0.55, sem piscar nem saltar.
-  const progress = useCycle(reduced || !animated, 4000, 0);
+  // formando a onda; piso de opacidade 0.85 (letra nunca apaga,
+  // bug beta.4: parecia texto quebrado), subida curta e suave.
+  const progress = useCycle(reduced || !animated, 5200, 0);
   const chars = useMemo(() => text.split(''), [text]);
 
   if (!text) return null;
@@ -1033,7 +1034,7 @@ export function AnimatedGreeting({ text, color, animated = true }: {
     >
       {chars.map((ch, i) => {
         const center = 0.18 + (i / n) * 0.64;
-        const width = 0.17;
+        const width = 0.24;
         const wave = progress.interpolate({
           inputRange: [0, center - width, center, center + width, 1],
           outputRange: [0, 0, 1, 0, 0],
@@ -1049,11 +1050,11 @@ export function AnimatedGreeting({ text, color, animated = true }: {
               {
                 color,
                 opacity: wave.interpolate({
-                  inputRange: [0, 1], outputRange: [0.55, 1],
+                  inputRange: [0, 1], outputRange: [0.85, 1],
                 }),
                 transform: [{
                   translateY: wave.interpolate({
-                    inputRange: [0, 1], outputRange: [1.5, -3.5],
+                    inputRange: [0, 1], outputRange: [0, -2],
                   }),
                 }],
               },
