@@ -1,5 +1,26 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.9 (2026-12-26) — câmera sem fotografar e efeito do cartão
+
+### Corrigido
+- Câmera piscando branco ao procurar etiqueta (vídeo do Gabriel na
+  beta.8): a captura automática tirava foto de verdade a cada
+  tentativa de leitura. Agora, na opção 1 escolhida por ele, a
+  câmera analisa os quadros da prévia em tempo real (módulo nativo
+  local LabelCamera: CameraX ImageAnalysis + ML Kit no aparelho,
+  sem ImageCapture). Nenhum obturador é disparado para analisar,
+  então não há clarão nem piscada; só quando nome+preço se repetem
+  estáveis ela aceita a etiqueta e abre confirmação/quantidade,
+  salvando volta a procurar a próxima até cancelar manualmente.
+  Botão manual continua (Ler etiqueta agora) usando o quadro atual,
+  também sem foto. Nenhum quadro é salvo nem vai para a galeria.
+- Efeito/animação do cartão da lista não aplicava na tela inicial:
+  ondas, pontinhos e listras eram parados, as cores eram claras
+  demais e o brilho não tinha âncora. Agora todos os efeitos
+  aparecem e animam de verdade no cartão (discretos, atrás do
+  conteúdo, parados com movimento reduzido), para listas novas e
+  existentes, com prévia ao vivo na personalização da lista.
+
 ## 0.1.0-beta.8 (2026-12-26) — causa raiz da câmera
 
 ### Corrigido

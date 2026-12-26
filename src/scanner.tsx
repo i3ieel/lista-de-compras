@@ -1,16 +1,17 @@
-// Escanear etiqueta: a câmera identifica a etiqueta sozinha e captura
-// automaticamente quando a leitura fica estável (mesmo nome/preço em
-// leituras seguidas), além do botão manual. Depois de confirmar o
-// item e a quantidade e salvar, volta sozinha para capturar a
-// próxima, repetindo até o usuário cancelar manualmente. A foto é
-// apagada em seguida (não vai para a galeria). Se a leitura falhar,
-// dá para preencher na mão.
+// Escanear etiqueta SEM fotografar para analisar (opção 1 do
+// Gabriel, beta.9): a câmera analisa os quadros da prévia em tempo
+// real (módulo nativo local LabelCamera, CameraX ImageAnalysis +
+// ML Kit no aparelho). Nenhum obturador é disparado para procurar a
+// etiqueta, então não há clarão nem piscada branca; nenhum quadro é
+// salvo em arquivo nem vai para a galeria. Só quando nome+preço se
+// repetem estáveis ele aceita a etiqueta e abre a confirmação/
+// quantidade; salvando, volta a procurar a próxima até cancelar
+// manualmente. O botão manual usa a leitura do quadro atual.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, Vibration, View,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as FileSystem from 'expo-file-system/legacy';
+import { useCameraPermissions } from 'expo-camera';
 import {
   Item, detectUnit, fmtBRL, parseLabelText, parseMoney, uid,
 } from './lib';
@@ -34,6 +35,33 @@ const SENSITIVITY: Record<CaptureSensitivity, { stable: number; intervalMs: numb
   rapida: { stable: 2, intervalMs: 600 },
 };
 
+// Módulo nativo local (CameraX + ML Kit): analisa os quadros da
+// prévia sem disparar foto. Carregado só ao abrir esta tela; se não
+// estiver disponível, a tela mostra o caminho manual em vez de cair.
+let NativeLabelCameraCache: any = undefined;
+function NativeLabelCamera(props: any) {
+  if (NativeLabelCameraCache === undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      NativeLabelCameraCache = require('../modules/label-camera').LabelCameraView;
+    } catch {
+      NativeLabelCameraCache = null;
+    }
+  }
+  if (!NativeLabelCameraCache) {
+    return (
+      <View style={[props.style, styles.center, { backgroundColor: '#10251c', padding: 24 }]}>
+        <Text style={[styles.hint, { textAlign: 'center' }]}>
+          A leitura automática não está disponível neste aparelho.
+          Use “Preencher manualmente” abaixo.
+        </Text>
+      </View>
+    );
+  }
+  const Comp = NativeLabelCameraCache;
+  return <Comp {...props} />;
+}
+
 export function LabelScannerScreen({
   palette, autoCapture, sensitivity, vibration, onAdd, onClose,
 }: {
@@ -54,15 +82,16 @@ export function LabelScannerScreen({
   const [sessionCount, setSessionCount] = useState(0);
   const [error, setError] = useState('');
   const [detected, setDetected] = useState(false); // etiqueta candidata no quadro
-  const cameraRef = useRef<CameraView | null>(null);
   const p = palette;
 
   // Estado do laço automático (refs: não re-renderiza a cada leitura).
-  const scanningRef = useRef(false); // uma leitura em andamento
   const candidateRef = useRef<{ key: string; hits: number }>({ key: '', hits: 0 });
   const lastSavedKeyRef = useRef(''); // não recapturar a mesma etiqueta
   const draftRef = useRef<Draft | null>(null);
   draftRef.current = draft;
+  // Última leitura de quadro (para o botão manual) e espera manual.
+  const lastHitRef = useRef<{ hit: ReturnType<typeof parseLabelText>; at: number } | null>(null);
+  const waitingManualRef = useRef(false);
   const closedRef = useRef(false);
 
   // Ao voltar das configurações do Android, reconfere a permissão:
@@ -99,112 +128,75 @@ export function LabelScannerScreen({
     if (vibration) Vibration.vibrate(ms);
   }, [vibration]);
 
-  /** Fotografa uma vez, lê com OCR no aparelho e apaga a foto. */
-  const readOnce = useCallback(async (quality: number) => {
-    const photo = await cameraRef.current?.takePictureAsync({
-      quality, shutterSound: false,
-    });
-    const uri = photo?.uri;
-    if (!uri) throw new Error('no-photo');
-    try {
-      let text = '';
-      try {
-        // OCR no aparelho; módulo nativo ausente cai no manual.
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const TextRecognition = require('@react-native-ml-kit/text-recognition').default;
-        const result = await TextRecognition.recognize(uri);
-        text = String(result?.text ?? '');
-      } catch { text = ''; }
-      return parseLabelText(text);
-    } finally {
-      // A foto é descartada: nunca vai para a galeria.
-      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
-    }
-  }, []);
-
   const openDraft = useCallback((hit: ReturnType<typeof parseLabelText>, auto: boolean) => {
     buzz(60);
     setDetected(false);
+    setBusy(false);
+    waitingManualRef.current = false;
     candidateRef.current = { key: '', hits: 0 };
     setDraft({
       name: hit.name, size: hit.size, unit: hit.unit, qty: 1,
       priceText: hit.price != null ? hit.price.toFixed(2).replace('.', ',') : '',
       note: hit.name || hit.price != null
         ? (auto
-          ? 'Identifiquei a etiqueta sozinho. Confira nome, preço e quantidade.'
+          ? 'Identifiquei a etiqueta sozinho, sem fotografar. Confira nome, preço e quantidade.'
           : 'Li a etiqueta. Confira nome, preço e quantidade.')
         : 'Não consegui ler a etiqueta. Preencha os campos abaixo.',
     });
   }, [buzz]);
 
-  // Botão manual: captura na hora, mesmo se a leitura vier incompleta.
-  const takeLabelPhoto = useCallback(async () => {
-    if (busy || draftRef.current || !cameraRef.current) return;
-    setBusy(true); setError(''); setAddedName('');
-    try {
-      const hit = await readOnce(0.7);
-      openDraft(hit, false);
-    } catch {
-      setError('Não consegui fotografar agora. Tente de novo.');
-    } finally {
-      setBusy(false);
+  // Botão manual: usa a leitura do quadro atual (sem tirar foto).
+  // Se a última leitura estiver velha, espera o próximo quadro.
+  const takeLabelPhoto = useCallback(() => {
+    if (busy || draftRef.current) return;
+    setError(''); setAddedName('');
+    const last = lastHitRef.current;
+    if (last && Date.now() - last.at < 2500) {
+      openDraft(last.hit, false);
+      return;
     }
-  }, [busy, readOnce, openDraft]);
-
-  // Laço automático: lê de tempos em tempos; só captura sozinho
-  // quando nome+preço se repetem estáveis (etiqueta firme e legível),
-  // sem capturar borrado nem a mesma etiqueta duas vezes seguidas.
-  useEffect(() => {
-    if (!autoCapture || !permission?.granted) return;
-    closedRef.current = false;
-    const { stable, intervalMs } = SENSITIVITY[sensitivity];
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const tick = async () => {
-      if (!alive || closedRef.current) return;
-      if (!draftRef.current && !scanningRef.current && cameraRef.current) {
-        scanningRef.current = true;
-        try {
-          const hit = await readOnce(0.5);
-          if (!alive || closedRef.current || draftRef.current) return;
-          const usable = !!hit.name && hit.price != null && hit.price > 0;
-          if (!usable) {
-            // Saiu do quadro: rearma até para a etiqueta recém-salva.
-            candidateRef.current = { key: '', hits: 0 };
-            lastSavedKeyRef.current = '';
-            setDetected(false);
-          } else {
-            const key = normKey(hit.name, hit.price);
-            if (key === lastSavedKeyRef.current) {
-              // Mesma etiqueta que acabou de salvar: espera sair do quadro.
-              setDetected(false);
-            } else {
-              const cand = candidateRef.current;
-              const hits = cand.key === key ? cand.hits + 1 : 1;
-              candidateRef.current = { key, hits };
-              setDetected(true);
-              if (hits >= stable) {
-                setAddedName('');
-                openDraft(hit, true);
-              }
-            }
-          }
-        } catch {
-          // Leitura falhou (movimento, foco): tenta de novo no próximo ciclo.
-        } finally {
-          scanningRef.current = false;
-        }
+    waitingManualRef.current = true;
+    setBusy(true);
+    setTimeout(() => {
+      if (waitingManualRef.current && !draftRef.current) {
+        openDraft(lastHitRef.current?.hit ?? parseLabelText(''), false);
       }
-      if (alive && !closedRef.current) timer = setTimeout(tick, intervalMs);
-    };
-    timer = setTimeout(tick, 650);
-    return () => {
-      alive = false;
-      closedRef.current = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [autoCapture, sensitivity, permission?.granted, readOnce, openDraft]);
+    }, 4000);
+  }, [busy, openDraft]);
+
+  // Cada quadro analisado chega aqui como texto. Nenhuma foto foi
+  // tirada: é só a prévia sendo lida em tempo real, sem piscar.
+  const handleFrameText = useCallback((text: string) => {
+    if (closedRef.current || draftRef.current) return;
+    const hit = parseLabelText(text);
+    lastHitRef.current = { hit, at: Date.now() };
+    if (waitingManualRef.current) {
+      openDraft(hit, false);
+      return;
+    }
+    if (!autoCapture) return;
+    const usable = !!hit.name && hit.price != null && hit.price > 0;
+    if (!usable) {
+      // Sem etiqueta no quadro: rearma até a recém-salva, em silêncio.
+      candidateRef.current = { key: '', hits: 0 };
+      lastSavedKeyRef.current = '';
+      setDetected(false);
+      return;
+    }
+    const key = normKey(hit.name, hit.price);
+    if (key === lastSavedKeyRef.current) {
+      setDetected(false);
+      return;
+    }
+    const cand = candidateRef.current;
+    const hits = cand.key === key ? cand.hits + 1 : 1;
+    candidateRef.current = { key, hits };
+    setDetected(true);
+    if (hits >= SENSITIVITY[sensitivity].stable) {
+      setAddedName('');
+      openDraft(hit, true);
+    }
+  }, [autoCapture, sensitivity, openDraft]);
 
   const cancelAll = useCallback(() => {
     closedRef.current = true;
@@ -248,8 +240,8 @@ export function LabelScannerScreen({
         <Text style={[styles.title, { color: p.ink }]}>Permissão da câmera</Text>
         <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
           A Lista de Compras usa a câmera só para ler a etiqueta dos
-          produtos. A foto é descartada depois da leitura e não vai
-          para a galeria.
+          produtos, analisando a imagem em tempo real, sem tirar
+          foto. Nada é salvo nem vai para a galeria.
         </Text>
         {!permission.canAskAgain && (
           <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
@@ -286,11 +278,13 @@ export function LabelScannerScreen({
   const cornerColor = detected ? '#57e389' : '#ffffff';
   return (
     <View style={[styles.fill, { backgroundColor: '#000' }]}>
-      <CameraView
-        ref={cameraRef}
+      <NativeLabelCamera
         style={StyleSheet.absoluteFill}
-        facing="back"
-        enableTorch={torch}
+        active={!draft}
+        torch={torch}
+        intervalMs={SENSITIVITY[sensitivity].intervalMs}
+        onText={(e: any) => handleFrameText(String(e?.nativeEvent?.text ?? ''))}
+        onError={(e: any) => setError(String(e?.nativeEvent?.message ?? 'Não consegui abrir a câmera.'))}
       />
       <View style={styles.topBar}>
         <Pressable onPress={cancelAll} style={styles.chip} accessibilityLabel="Cancelar e voltar">
@@ -324,7 +318,7 @@ export function LabelScannerScreen({
                 ? 'Etiqueta identificada, segurando firme…'
                 : autoCapture
                   ? 'Aponte para a etiqueta: eu identifico e capturo sozinho'
-                  : 'Enquadre a etiqueta e toque em Fotografar'}
+                  : 'Enquadre a etiqueta e toque em Ler etiqueta'}
           </Text>
           {!!addedName && (
             <Text style={[styles.hint, { color: '#9fe8b4' }]}>
@@ -342,7 +336,7 @@ export function LabelScannerScreen({
             onPress={takeLabelPhoto} disabled={busy}>
             <Icon name="camera" color={p.onAccent} size={20} />
             <Text style={{ color: p.onAccent, fontWeight: '800', fontSize: 15.5 }}>
-              {busy ? 'Lendo a etiqueta…' : 'Fotografar agora'}
+              {busy ? 'Lendo a etiqueta…' : 'Ler etiqueta agora'}
             </Text>
           </Pressable>
           <View style={[styles.row, { alignSelf: 'stretch' }]}>

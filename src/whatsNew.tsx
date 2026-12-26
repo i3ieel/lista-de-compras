@@ -19,22 +19,17 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.8 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Correções pedidas no teste da beta.6 (com a causa raiz da câmera corrigida na beta.8), com suas listas, conta e login preservados.
+/** Notas embutidas da 0.1.0-beta.9 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correções do seu teste da beta.8, com suas listas, conta e login preservados.
 
 ## Corrigido
 
-- Permissão da câmera funcionando: o botão Permitir câmera pede a permissão de verdade; se ela estiver bloqueada, o botão abre as configurações do aplicativo para liberar em Permissões > Câmera e, ao voltar, a tela reconhece sozinha.
-- Aviso de nova versão no celular: o aplicativo agora se registra para receber notificação quando sair beta nova. Se as notificações estiverem bloqueadas, ative em Configurações > Informações > Avisos de nova versão.
-
-## Novo
-
-- Personalização da lista oculta por padrão ao criar e ao editar: toque em Personalizar esta lista para revelar cor, ícone e efeito do cartão.
-- Mais cores e ícones, e efeitos animados discretos no cartão da lista na tela inicial: brilho suave, ondas, pontinhos, listras e confete.
+- Câmera sem piscar: agora ela analisa a imagem em tempo real, sem tirar foto para procurar a etiqueta. Sem clique, sem clarão e sem piscada branca; ela só aceita quando nome e preço aparecem estáveis, e aí abre a confirmação. Salvando, volta a procurar a próxima até você cancelar. O botão Ler etiqueta agora continua lá e também não tira foto.
+- Efeito do cartão funcionando: brilho, ondas, pontinhos, listras e confete agora aparecem e animam de verdade no cartão da lista na tela inicial. Na personalização da lista há uma prévia ao vivo do cartão para você ver o efeito antes de salvar.
 
 ## Melhorado
 
-- Animações de expansão, retração e troca de tela um pouco mais lentas e relaxadas em todo o aplicativo.`
+- Nada é salvo da câmera: nenhum quadro vira arquivo nem vai para a galeria, e a leitura acontece só no seu aparelho, sem internet.`
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE

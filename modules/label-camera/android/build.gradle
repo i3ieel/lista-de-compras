@@ -1,0 +1,35 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.gabriel.listadecompras.labelcamera'
+version = '0.1.0'
+
+android {
+  namespace "com.gabriel.listadecompras.labelcamera"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+// Mesmas versões que o expo-camera já usa (CameraX 1.6.0) e o ML Kit
+// de texto que já vinha no aplicativo: nada novo para baixar além do
+// que já estava no APK, e nenhum serviço na nuvem.
+configurations.configureEach {
+  resolutionStrategy.force "com.google.guava:listenablefuture:1.0"
+}
+
+dependencies {
+  def camerax_version = "1.6.0"
+  implementation "androidx.camera:camera-core:${camerax_version}"
+  implementation "androidx.camera:camera-camera2:${camerax_version}"
+  implementation "androidx.camera:camera-lifecycle:${camerax_version}"
+  implementation "androidx.camera:camera-view:${camerax_version}"
+  implementation "androidx.core:core-ktx:1.18.0"
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

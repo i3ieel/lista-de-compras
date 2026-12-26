@@ -289,6 +289,30 @@ function ListStylePicker({
               </Pressable>
             ))}
           </View>
+          <Text style={[styles.fieldLabel, { color: p.mut }]}>
+            Prévia do cartão na tela inicial
+          </Text>
+          <View style={[styles.listCard, {
+            backgroundColor: p.card, borderColor: `${hex}55`,
+          }]}>
+            <ListCardDecoration
+              list={{
+                id: 'previa', name: 'Prévia', items: [], createdAt: Date.now(),
+                finishedAt: null, color, icon, cardStyle,
+              }}
+              reducedMotion={reducedMotion} />
+            <View style={styles.row}>
+              <View style={[styles.rowIcon, { backgroundColor: hex }]}>
+                <Icon name={icon as IconName} color="#fff" size={21} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={[styles.listName, { color: p.ink }]}>Sua lista</Text>
+                <Text style={[styles.note, { color: p.mut }]}>
+                  É assim que o efeito aparece na tela inicial
+                </Text>
+              </View>
+            </View>
+          </View>
         </View>
       </ExpandPanel>
     </View>
@@ -296,8 +320,11 @@ function ListStylePicker({
 }
 
 // Decoração do cartão da lista na home, conforme o efeito escolhido.
-// Discreta, atrás do conteúdo, sem atrapalhar a leitura; brilho e
-// confete animam devagar e param com movimento reduzido.
+// TODOS os efeitos animam de verdade no cartão (beta.9: antes ondas,
+// pontinhos e listras eram parados e as cores tão claras que o efeito
+// parecia não aplicar; o brilho nem tinha âncora à esquerda).
+// Discreto, atrás do conteúdo, sem atrapalhar a leitura; para com
+// movimento reduzido/animações desligadas, ficando o padrão parado.
 function ListCardDecoration({
   list, reducedMotion,
 }: { list: ShopList; reducedMotion: boolean }) {
@@ -305,35 +332,46 @@ function ListCardDecoration({
   const hex = listColorHex(list);
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (reducedMotion || (styleId !== 'brilho' && styleId !== 'confete')) return;
+    anim.stopAnimation();
+    if (reducedMotion || styleId === 'nenhum') {
+      anim.setValue(0.35);
+      return;
+    }
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(anim, {
-        toValue: 1, duration: 2600, easing: Easing.inOut(Easing.sin),
+        toValue: 1, duration: 2400, easing: Easing.inOut(Easing.sin),
         useNativeDriver: true,
       }),
       Animated.timing(anim, {
-        toValue: 0, duration: 2600, easing: Easing.inOut(Easing.sin),
+        toValue: 0, duration: 2400, easing: Easing.inOut(Easing.sin),
         useNativeDriver: true,
       }),
     ]));
     loop.start();
     return () => loop.stop();
   }, [anim, reducedMotion, styleId]);
+
   if (styleId === 'nenhum') {
     return (
       <View pointerEvents="none" style={[styles.cardDeco, {
-        backgroundColor: `${hex}14`, borderColor: `${hex}33`,
+        backgroundColor: `${hex}26`, borderColor: `${hex}59`,
       }]} />
     );
   }
   if (styleId === 'ondas') {
     return (
       <View pointerEvents="none" style={styles.cardDecoWrap}>
-        {[120, 88, 56].map((d) => (
-          <View key={d} style={{
+        {[150, 112, 74].map((d, i) => (
+          <Animated.View key={d} style={{
             position: 'absolute', right: -d / 3, bottom: -d / 2,
             width: d, height: d, borderRadius: d / 2,
-            borderWidth: 10, borderColor: `${hex}1f`,
+            borderWidth: 12, borderColor: `${hex}45`,
+            opacity: anim.interpolate({
+              inputRange: [0, 1], outputRange: [0.45 + i * 0.18, 1 - i * 0.15],
+            }),
+            transform: [{ scale: anim.interpolate({
+              inputRange: [0, 1], outputRange: [1, 1.14],
+            }) }],
           }} />
         ))}
       </View>
@@ -342,11 +380,19 @@ function ListCardDecoration({
   if (styleId === 'pontos') {
     return (
       <View pointerEvents="none" style={styles.cardDecoWrap}>
-        {Array.from({ length: 18 }).map((_, i) => (
-          <View key={i} style={{
+        {Array.from({ length: 24 }).map((_, i) => (
+          <Animated.View key={i} style={{
             position: 'absolute',
-            right: 14 + (i % 6) * 17, top: 12 + Math.floor(i / 6) * 17,
-            width: 6, height: 6, borderRadius: 3, backgroundColor: `${hex}30`,
+            right: 12 + (i % 8) * 18, top: 10 + Math.floor(i / 8) * 20,
+            width: 7, height: 7, borderRadius: 4, backgroundColor: `${hex}66`,
+            opacity: anim.interpolate({
+              inputRange: [0, 0.5, 1],
+              outputRange: i % 2 ? [0.35, 1, 0.35] : [1, 0.35, 1],
+            }),
+            transform: [{ scale: anim.interpolate({
+              inputRange: [0, 0.5, 1],
+              outputRange: i % 2 ? [0.8, 1.25, 0.8] : [1.25, 0.8, 1.25],
+            }) }],
           }} />
         ))}
       </View>
@@ -355,11 +401,16 @@ function ListCardDecoration({
   if (styleId === 'listras') {
     return (
       <View pointerEvents="none" style={styles.cardDecoWrap}>
-        {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={{
-            position: 'absolute', right: -18 + i * 22, top: -30,
-            width: 10, height: 190, backgroundColor: `${hex}1c`,
-            transform: [{ rotate: '24deg' }],
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Animated.View key={i} style={{
+            position: 'absolute', right: -24 + i * 26, top: -40,
+            width: 12, height: 220, backgroundColor: `${hex}40`,
+            transform: [
+              { rotate: '24deg' },
+              { translateX: anim.interpolate({
+                inputRange: [0, 1], outputRange: [0, -26],
+              }) },
+            ],
           }} />
         ))}
       </View>
@@ -370,8 +421,10 @@ function ListCardDecoration({
       { right: 22, top: 14, c: '#f2b705', r: '24deg' },
       { right: 58, top: 30, c: hex, r: '-18deg' },
       { right: 96, top: 12, c: '#42a5f5', r: '40deg' },
+      { right: 134, top: 34, c: '#66bb6a', r: '12deg' },
       { right: 38, bottom: 16, c: '#ec6aa8', r: '-30deg' },
       { right: 82, bottom: 26, c: '#66bb6a', r: '15deg' },
+      { right: 122, bottom: 12, c: '#f2b705', r: '-12deg' },
     ] as const;
     return (
       <View pointerEvents="none" style={styles.cardDecoWrap}>
@@ -379,12 +432,14 @@ function ListCardDecoration({
           <Animated.View key={i} style={{
             position: 'absolute', right: pc.right,
             ...('top' in pc ? { top: pc.top } : { bottom: (pc as any).bottom }),
-            width: 9, height: 5, borderRadius: 2, backgroundColor: pc.c,
-            opacity: 0.55,
+            width: 11, height: 6, borderRadius: 2, backgroundColor: pc.c,
+            opacity: anim.interpolate({
+              inputRange: [0, 0.5, 1], outputRange: [0.55, 1, 0.55],
+            }),
             transform: [
               { rotate: pc.r },
               { translateY: anim.interpolate({
-                inputRange: [0, 1], outputRange: [0, i % 2 ? 5 : -5],
+                inputRange: [0, 1], outputRange: [0, i % 2 ? 8 : -8],
               }) },
             ],
           }} />
@@ -392,16 +447,21 @@ function ListCardDecoration({
       </View>
     );
   }
-  // brilho: faixa suave atravessando o cartão, bem devagar
+  // brilho: faixa suave atravessando o cartão, bem devagar.
+  // left: 0 é a âncora que faltava (sem ela a faixa nascia fora do
+  // cartão e o efeito parecia não aplicar).
   return (
     <View pointerEvents="none" style={styles.cardDecoWrap}>
       <Animated.View style={{
-        position: 'absolute', top: -40, bottom: -40, width: 90,
-        backgroundColor: `${hex}24`,
+        position: 'absolute', left: 0, top: -40, bottom: -40, width: 110,
+        backgroundColor: `${hex}4d`,
+        opacity: anim.interpolate({
+          inputRange: [0, 0.15, 0.85, 1], outputRange: [0, 1, 1, 0],
+        }),
         transform: [
           { rotate: '18deg' },
           { translateX: anim.interpolate({
-            inputRange: [0, 1], outputRange: [-140, 420],
+            inputRange: [0, 1], outputRange: [-160, 460],
           }) },
         ],
       }} />

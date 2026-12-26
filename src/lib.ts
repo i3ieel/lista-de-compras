@@ -54,8 +54,8 @@ export const LIST_ICONS: { id: string; label: string }[] = [
   { id: 'briefcase', label: 'Trabalho' },
 ];
 /** Efeitos decorativos do cartão da lista na tela inicial.
- *  'brilho' e 'confete' têm animação discreta; os demais são padrão
- *  parado. Todos respeitam movimento reduzido/animações desligadas. */
+ *  Todos animam de verdade no cartão da home (beta.9), discretos;
+ *  com movimento reduzido/animações desligadas ficam parados. */
 export const LIST_CARD_STYLES: { id: string; label: string }[] = [
   { id: 'nenhum', label: 'Simples' },
   { id: 'brilho', label: 'Brilho suave' },
