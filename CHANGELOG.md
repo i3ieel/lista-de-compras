@@ -1,6 +1,6 @@
 # Lista de Compras — histórico de versões
 
-## 0.1.0-beta.3 (2026-12-26) — interfaces reorganizadas (versão de teste, não publicada)
+## 0.1.0-beta.3 (2026-12-26) — interfaces reorganizadas
 
 ### Melhorado
 - Organização visual completa: hierarquia clara em todas as telas
@@ -24,8 +24,8 @@
   ícone e confirmação com campos rotulados.
 - Dados, conta e login da beta.2 preservados; nenhuma função
   removida e o código de barras continua fora.
-- APK de teste entregue direto ao Gabriel, sem publicar release
-  nem atualizar a loja, a pedido dele.
+- Testada pelo Gabriel no celular e aprovada ("Ficou bom, pode
+  publicar"); publicada exatamente o APK testado, sem recompilar.
 
 ## 0.1.0-beta.2 (2026-12-26) — montada de forma mais profissional
 
