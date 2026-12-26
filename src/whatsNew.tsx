@@ -19,18 +19,19 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.10 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Correção da tela preta que você viu na beta.9, com suas listas, conta e login preservados. Desculpa pelo transtorno.
+/** Notas embutidas da 0.1.0-beta.11 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correções da captura de etiqueta e do aviso de atualização, com suas listas, conta e login preservados. Desculpa pelo transtorno.
 
 ## Corrigido
 
-- Câmera de verdade: troquei a câmera caseira que ficou preta pela câmera profissional que os grandes aplicativos usam, com a leitura da etiqueta em tempo real por cima dela. Continua sem tirar foto para procurar, sem clarão e sem piscar: ela só aceita quando nome e preço aparecem estáveis, abre a confirmação e, salvando, volta a procurar a próxima até você cancelar.
-- Se a câmera não abrir, nada de tela preta travada: aparece o caminho para preencher manualmente.
-- Toque na tela para focar na etiqueta e lanterna continuam disponíveis.
+- Câmera de volta à que já abria no seu celular: a câmera da beta.10 não abriu no seu aparelho, então voltei à câmera anterior, que mostra a imagem, e tirei o piscar branco desligando a animação do obturador. Ela lê a etiqueta em silêncio, só aceita quando nome e preço aparecem estáveis, abre a confirmação e, salvando, volta a procurar a próxima até você cancelar.
+- Se a leitura falhar, aparece o motivo técnico ao tocar, para não ficarmos no escuro.
+- Card de nova versão garantido: confere ao abrir e ao voltar ao aplicativo, tenta de novo sozinho se a internet falhar e usa duas fontes. Se a notificação chegou, o card aparece ao abrir.
 
 ## Melhorado
 
-- Nada é salvo da câmera: nenhum quadro vira arquivo nem vai para a galeria, e a leitura acontece só no seu aparelho, sem internet.`;
+- Aplicativo mais leve, sem as bibliotecas da câmera que não abriu.
+- Nada da câmera é salvo nem vai para a galeria; a leitura é só no seu aparelho, sem internet.`;
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE

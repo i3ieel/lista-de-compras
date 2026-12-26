@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lista de Compras",
     "slug": "lista-de-compras",
-    "version": "0.1.0-beta.10",
+    "version": "0.1.0-beta.11",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.gabriel.listadecompras",
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
@@ -72,17 +72,6 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
-        }
-      ],
-      [
-        "react-native-vision-camera-mlkit",
-        {
-          "textRecognition": true,
-          "textRecognitionChinese": false,
-          "textRecognitionDevanagari": false,
-          "textRecognitionJapanese": false,
-          "textRecognitionKorean": false,
-          "barcodeScanning": false
         }
       ]
     ],

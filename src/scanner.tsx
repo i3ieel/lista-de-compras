@@ -1,23 +1,21 @@
-// Escanear etiqueta SEM fotografar para analisar (opção 1 do
-// Gabriel): câmera profissional VisionCamera v5 (beta.10, no lugar
-// do módulo caseiro que deu tela preta) com ML Kit no aparelho
-// lendo os quadros da prévia em tempo real. Nenhum obturador é
-// disparado para procurar a
-// etiqueta, então não há clarão nem piscada branca; nenhum quadro é
-// salvo em arquivo nem vai para a galeria. Só quando nome+preço se
-// repetem estáveis ele aceita a etiqueta e abre a confirmação/
-// quantidade; salvando, volta a procurar a próxima até cancelar
-// manualmente. O botão manual usa a leitura do quadro atual.
+// Escanear etiqueta com a câmera que PROVOU abrir no POCO do
+// Gabriel (expo-camera, beta.8). A VisionCamera da beta.10 não
+// abriu no aparelho dele e o módulo caseiro da beta.9 deu tela
+// preta, então voltamos à expo-camera. O piscar branco da beta.8
+// era a ANIMAÇÃO do obturador a cada captura de análise: agora
+// animateShutter={false} + shutterSound:false, captura silenciosa
+// de baixa qualidade só para o OCR no aparelho (ML Kit), arquivo
+// temporário apagado na hora, nunca na galeria. Só quando
+// nome+preço se repetem estáveis ele aceita a etiqueta e abre a
+// confirmação/quantidade; salvando, volta a procurar a próxima
+// até cancelar manualmente.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, Vibration, View,
 } from 'react-native';
-import { useCameraPermissions } from 'expo-camera';
-import {
-  Camera, CommonResolutions, useCameraDevice, useFrameOutput,
-} from 'react-native-vision-camera';
-import { useTextRecognition } from 'react-native-vision-camera-mlkit';
-import { scheduleOnRN } from 'react-native-worklets';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import TextRecognition from '@react-native-ml-kit/text-recognition';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   Item, detectUnit, fmtBRL, parseLabelText, parseMoney, uid,
 } from './lib';
@@ -62,6 +60,8 @@ export function LabelScannerScreen({
   const [error, setError] = useState('');
   const [detected, setDetected] = useState(false); // etiqueta candidata no quadro
   const [camError, setCamError] = useState('');
+  const [showCamDetail, setShowCamDetail] = useState(false);
+  const [camReady, setCamReady] = useState(false);
   const p = palette;
 
   // Estado do laço automático (refs: não re-renderiza a cada leitura).
@@ -74,6 +74,9 @@ export function LabelScannerScreen({
   const waitingManualRef = useRef(false);
   const closedRef = useRef(false);
   const lastProcessedRef = useRef(0);
+  const cameraRef = useRef<CameraView | null>(null);
+  const capturingRef = useRef(false);
+  const camReadyRef = useRef(false);
 
   // Ao voltar das configurações do Android, reconfere a permissão:
   // se a pessoa liberou a câmera lá, esta tela some sozinha.
@@ -120,33 +123,48 @@ export function LabelScannerScreen({
       priceText: hit.price != null ? hit.price.toFixed(2).replace('.', ',') : '',
       note: hit.name || hit.price != null
         ? (auto
-          ? 'Identifiquei a etiqueta sozinho, sem fotografar. Confira nome, preço e quantidade.'
+          ? 'Identifiquei a etiqueta sozinho. Confira nome, preço e quantidade.'
           : 'Li a etiqueta. Confira nome, preço e quantidade.')
         : 'Não consegui ler a etiqueta. Preencha os campos abaixo.',
     });
   }, [buzz]);
 
-  // Botão manual: usa a leitura do quadro atual (sem tirar foto).
-  // Se a última leitura estiver velha, espera o próximo quadro.
-  const takeLabelPhoto = useCallback(() => {
+  // Captura silenciosa para análise: sem animação de obturador
+  // (animateShutter={false} na CameraView), sem som, qualidade
+  // baixa, arquivo temporário apagado logo após o OCR.
+  const captureAndRead = useCallback(async (): Promise<string | null> => {
+    const cam = cameraRef.current;
+    if (!cam || !camReadyRef.current || capturingRef.current) return null;
+    capturingRef.current = true;
+    let uri: string | null = null;
+    try {
+      const pic = await cam.takePictureAsync({
+        quality: 0.55, exif: false, shutterSound: false,
+      });
+      uri = pic?.uri ?? null;
+      if (!uri) return null;
+      const result = await TextRecognition.recognize(uri);
+      return result?.text ?? '';
+    } catch (e: any) {
+      setCamError(`leitura: ${e?.code ?? ''} ${e?.message ?? String(e)}`.trim());
+      return null;
+    } finally {
+      capturingRef.current = false;
+      if (uri) FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  }, []);
+
+  // Botão manual: lê agora, em silêncio, sem piscar a tela.
+  const takeLabelPhoto = useCallback(async () => {
     if (busy || draftRef.current) return;
     setError(''); setAddedName('');
-    const last = lastHitRef.current;
-    if (last && Date.now() - last.at < 2500) {
-      openDraft(last.hit, false);
-      return;
-    }
-    waitingManualRef.current = true;
     setBusy(true);
-    setTimeout(() => {
-      if (waitingManualRef.current && !draftRef.current) {
-        openDraft(lastHitRef.current?.hit ?? parseLabelText(''), false);
-      }
-    }, 4000);
-  }, [busy, openDraft]);
+    const text = await captureAndRead();
+    if (draftRef.current) { setBusy(false); return; }
+    openDraft(parseLabelText(text ?? ''), false);
+  }, [busy, openDraft, captureAndRead]);
 
-  // Cada quadro analisado chega aqui como texto. Nenhuma foto foi
-  // tirada: é só a prévia sendo lida em tempo real, sem piscar.
+  // Texto de cada análise silenciosa chega aqui.
   const handleFrameText = useCallback((text: string) => {
     if (closedRef.current || draftRef.current) return;
     const now = Date.now();
@@ -209,26 +227,23 @@ export function LabelScannerScreen({
     // Volta sozinho para capturar a próxima (laço automático ou botão).
   };
 
-  // Câmera profissional (VisionCamera) + ML Kit em tempo real:
-  // nenhum quadro vira foto/arquivo; o texto vai para a lógica acima.
-  const device = useCameraDevice('back');
-  const { textRecognition } = useTextRecognition({ language: 'LATIN' });
-  const frameOutput = useFrameOutput({
-    targetResolution: CommonResolutions.VGA_16_9,
-    pixelFormat: 'yuv',
-    dropFramesWhileBusy: true,
-    onFrame(frame) {
-      'worklet';
-      try {
-        const result = textRecognition(frame, { outputOrientation: 'portrait' });
-        scheduleOnRN(handleFrameText, result.text);
-      } catch {
-        // Quadro ilegível é normal ao procurar; segue em silêncio.
-      } finally {
-        frame.dispose();
+  // Laço automático: analisa em silêncio no ritmo da
+  // sensibilidade, sem animação de obturador (sem piscar).
+  useEffect(() => {
+    if (!permission?.granted || !autoCapture || draft) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
+      if (!alive) return;
+      if (!draftRef.current && !closedRef.current) {
+        const text = await captureAndRead();
+        if (alive && text !== null) handleFrameText(text);
       }
-    },
-  });
+      if (alive) timer = setTimeout(tick, SENSITIVITY[sensitivity].intervalMs);
+    };
+    timer = setTimeout(tick, 650);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [permission?.granted, autoCapture, draft, sensitivity, captureAndRead, handleFrameText]);
 
   if (!permission) {
     return (
@@ -246,8 +261,7 @@ export function LabelScannerScreen({
         <Text style={[styles.title, { color: p.ink }]}>Permissão da câmera</Text>
         <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
           A Lista de Compras usa a câmera só para ler a etiqueta dos
-          produtos, analisando a imagem em tempo real, sem tirar
-          foto. Nada é salvo nem vai para a galeria.
+          produtos, lendo a etiqueta em silêncio. Nada é salvo nem vai para a galeria.
         </Text>
         {!permission.canAskAgain && (
           <Text style={[styles.note, { color: p.mut, textAlign: 'center' }]}>
@@ -284,24 +298,33 @@ export function LabelScannerScreen({
   const cornerColor = detected ? '#57e389' : '#ffffff';
   return (
     <View style={[styles.fill, { backgroundColor: '#000' }]}>
-      {device && !camError ? (
-        <Camera
-          style={StyleSheet.absoluteFill}
-          device={device}
-          isActive={!draft}
-          outputs={[frameOutput]}
-          constraints={[{ resolutionBias: frameOutput }]}
-          torchMode={torch ? 'on' : 'off'}
-          enableNativeTapToFocusGesture
-          onError={(e) => setCamError(e?.message ?? 'Não consegui abrir a câmera.')}
-        />
-      ) : (
+      <CameraView
+        ref={cameraRef}
+        style={StyleSheet.absoluteFill}
+        facing="back"
+        enableTorch={torch}
+        animateShutter={false}
+        autofocus="on"
+        onCameraReady={() => { camReadyRef.current = true; setCamReady(true); }}
+        onMountError={(e: any) => {
+          camReadyRef.current = false;
+          setCamError(`montagem: ${e?.message ?? JSON.stringify(e)}`);
+        }}
+      />
+      {!camReady && (
         <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: '#10251c', padding: 24 }]}>
           <Text style={[styles.hint, { textAlign: 'center' }]}>
             {camError
               ? 'A câmera não abriu neste aparelho. Use “Preencher manualmente” abaixo.'
-              : 'Procurando a câmera traseira… Se não aparecer, use “Preencher manualmente” abaixo.'}
+              : 'Abrindo a câmera…'}
           </Text>
+          {!!camError && (
+            <Pressable onPress={() => setShowCamDetail((v) => !v)} style={styles.ghost}>
+              <Text style={{ color: '#9fe8b4', fontWeight: '700' }}>
+                {showCamDetail ? camError : 'Toque para ver o motivo técnico'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
       <View style={styles.topBar}>
@@ -380,6 +403,13 @@ export function LabelScannerScreen({
             </Pressable>
           </View>
           {!!error && <Text style={[styles.hint, { color: '#ffb4ab' }]}>{error}</Text>}
+          {!!camError && camReady && (
+            <Pressable onPress={() => setShowCamDetail((v) => !v)}>
+              <Text style={[styles.hintSmall, { color: '#ffb4ab', textAlign: 'center' }]}>
+                {showCamDetail ? camError : 'A leitura falhou uma vez. Toque para ver o motivo técnico.'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
 

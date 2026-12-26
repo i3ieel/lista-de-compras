@@ -34,6 +34,10 @@ import * as Notifications from 'expo-notifications';
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import appConfig from '../app.json';
+import {
+  UPDATE_RETRY_DELAYS_MS, isNewerVersion, parseVersion,
+  shouldRetryCheck, shouldShowUpdateCard,
+} from './updateLogic';
 
 // Cores locais do módulo (sem importar Palette de outro módulo).
 const GREEN = '#1e7d46';
@@ -73,30 +77,6 @@ type Stage = 'hidden' | 'notice' | 'info' | 'downloading' | 'install' | 'restart
 // Comparação: primeiro X.Y.Z; no mesmo X.Y.Z, a estável é MAIOR que
 // qualquer beta (0.1.0 > 0.1.0-beta.9) e beta maior vence beta menor
 // (0.1.0-beta.2 > 0.1.0-beta.1). 0.2.0-beta.1 > 0.1.0 pelo X.Y.Z.
-interface ParsedVersion { parts: [number, number, number]; beta: number | null }
-const parseVersion = (v: string): ParsedVersion | null => {
-  const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/i.exec(v.trim());
-  if (!m) return null;
-  return {
-    parts: [Number(m[1]), Number(m[2]), Number(m[3])],
-    beta: m[4] === undefined ? null : Number(m[4]),
-  };
-};
-/** >0 se a > b, <0 se a < b, 0 se iguais; null se alguma não parseia. */
-const compareVersions = (a: string, b: string): number | null => {
-  const x = parseVersion(a);
-  const y = parseVersion(b);
-  if (!x || !y) return null;
-  for (let i = 0; i < 3; i++) {
-    if (x.parts[i] !== y.parts[i]) return x.parts[i] - y.parts[i];
-  }
-  if (x.beta === null && y.beta === null) return 0;
-  if (x.beta === null) return 1; // estável > beta
-  if (y.beta === null) return -1;
-  return x.beta - y.beta;
-};
-const isNewerVersion = (candidate: string, current: string): boolean =>
-  (compareVersions(candidate, current) ?? 0) > 0;
 const isBetaVersion = (v: string): boolean => {
   const p = parseVersion(v);
   return p !== null && p.beta !== null;
@@ -172,6 +152,75 @@ export async function checkGithubForUpdate(force?: boolean): Promise<AppUpdateIn
   } catch { update = null; }
   cachedCheck = { at: Date.now(), update };
   return update;
+}
+
+const CATALOG_URL = 'https://j3store.bieelsilva2020.workers.dev/api/catalog';
+
+/** Segunda fonte: catálogo da loja (mesma release, caminho diferente).
+ *  Se o GitHub falhar/limitar, o catálogo ainda entrega a versão. */
+async function checkCatalogForUpdate(): Promise<{ update: AppUpdateInfo | null; ok: boolean }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(CATALOG_URL, {
+        headers: { accept: 'application/json' }, signal: controller.signal,
+      });
+      if (!res.ok) return { update: null, ok: false };
+      const raw = await res.json().catch(() => null);
+      const apps = Array.isArray(raw?.apps) ? raw.apps : [];
+      const app = apps.find((a: any) => a?.id === 'lista-de-compras');
+      if (!app) return { update: null, ok: false };
+      const version = typeof app.version === 'string' ? app.version : '';
+      if (!parseVersion(version) || !isNewerVersion(version, CURRENT_VERSION)) {
+        return { update: null, ok: true };
+      }
+      const apkUrl = typeof app.apkUrl === 'string' ? app.apkUrl : '';
+      let url: URL;
+      try { url = new URL(apkUrl); } catch { return { update: null, ok: true }; }
+      if (url.protocol !== 'https:' || !ALLOWED_APK_HOSTS.has(url.hostname)) {
+        return { update: null, ok: true };
+      }
+      const changes = typeof app.releaseNotes === 'string'
+        ? app.releaseNotes.split(/\r?\n/).filter((l: string) => /^\s*[-*•]/.test(l))
+            .map((l: string) => l.replace(/^\s*[-*•]\s*/, '').trim())
+            .filter((l: string) => l.length > 2).slice(0, 12)
+            .map((l: string) => l.slice(0, 220))
+        : [];
+      return {
+        ok: true,
+        update: {
+          version,
+          releasedAt: typeof app.releasedAt === 'string' ? app.releasedAt.slice(0, 10) : null,
+          sizeBytes: Number.isInteger(app.sizeBytes) && app.sizeBytes > 0 ? app.sizeBytes : null,
+          changes, apkUrl,
+        },
+      };
+    } finally { clearTimeout(timer); }
+  } catch { return { update: null, ok: false }; }
+}
+
+/** Consulta as duas fontes em paralelo e escolhe a maior versão.
+ *  ok=false quando alguma fonte falhou (para tentar de novo). */
+export async function checkAllSourcesForUpdate(): Promise<{
+  update: AppUpdateInfo | null; sourcesOk: number; sourcesTotal: number;
+}> {
+  const [github, catalog] = await Promise.all([
+    checkGithubForUpdate(true).then(
+      (u) => ({ update: u, ok: true }),
+      () => ({ update: null, ok: false }),
+    ),
+    checkCatalogForUpdate(),
+  ]);
+  // checkGithubForUpdate devolve null também em falha; tratamos null
+  // do GitHub como "sem confirmação" se o catálogo achou algo, e como
+  // fonte ok apenas quando o catálogo também respondeu sem novidade.
+  let update: AppUpdateInfo | null = null;
+  for (const c of [github.update, catalog.update]) {
+    if (c && (!update || isNewerVersion(c.version, update.version))) update = c;
+  }
+  const sourcesOk = (catalog.ok ? 1 : 0) + (github.update || catalog.ok ? 1 : 0);
+  return { update, sourcesOk, sourcesTotal: 2 };
 }
 
 // Notificação aparece também com o app aberto (banner + barra do Android).
@@ -322,7 +371,7 @@ async function notifyUpdateAvailable(update: AppUpdateInfo): Promise<void> {
 try {
   TaskManager.defineTask(UPDATE_TASK, async () => {
     try {
-      const found = await checkGithubForUpdate(true);
+      const { update: found } = await checkAllSourcesForUpdate();
       if (found) await notifyUpdateAvailable(found);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
@@ -530,57 +579,80 @@ export function UpdateGate({ dark = false, onBusyChange }: {
   // GitHub na hora e, havendo versão maior, mostra DIRETO o card de
   // aviso. Também avisa na barra (uma vez por versão maior). Versão
   // dispensada no "Depois" não volta; uma ainda mais nova, sim.
-  const runOpeningCheck = useCallback(async () => {
+  const runOpeningCheck = useCallback(async (fromNotification = false) => {
     if (checkingRef.current || Platform.OS !== 'android') return;
     if (stageRef.current !== 'hidden') return;
     checkingRef.current = true;
     lastCheckRef.current = Date.now();
     try {
       void registerUpdateBackgroundCheck();
-      await prepareUpdateNotifications();
-      const found = await checkGithubForUpdate(true);
-      if (!aliveRef.current || !found) return;
-      await notifyUpdateAvailable(found);
-      const dismissed = await AsyncStorage.getItem(DISMISSED_KEY).catch(() => null);
-      if (!aliveRef.current || dismissed === found.version) return;
-      if (stageRef.current !== 'hidden') return;
-      setUpdate(found);
-      setStage('notice');
+      // Não espera permissão/registro para conferir: card primeiro.
+      void prepareUpdateNotifications();
+      // Tenta até as duas fontes responderem ou achar versão nova:
+      // falha de rede NÃO desiste calada (regra do Gabriel).
+      for (let attempt = 0; ; attempt++) {
+        const { update: found, sourcesOk, sourcesTotal } =
+          await checkAllSourcesForUpdate();
+        if (!aliveRef.current) return;
+        if (found) {
+          await notifyUpdateAvailable(found);
+          const dismissed = await AsyncStorage.getItem(DISMISSED_KEY).catch(() => null);
+          if (!aliveRef.current || stageRef.current !== 'hidden') return;
+          if (!shouldShowUpdateCard({
+            foundVersion: found.version, currentVersion: CURRENT_VERSION,
+            dismissedVersion: dismissed, fromNotification,
+          })) return;
+          setUpdate(found);
+          setStage(fromNotification ? 'info' : 'notice');
+          return;
+        }
+        if (!shouldRetryCheck({
+          foundVersion: null, sourcesOk, sourcesTotal, attempt,
+        })) return;
+        await new Promise((r) => setTimeout(r, UPDATE_RETRY_DELAYS_MS[attempt]));
+        if (!aliveRef.current || stageRef.current !== 'hidden') return;
+      }
     } finally {
       checkingRef.current = false;
     }
   }, []);
   useEffect(() => {
     aliveRef.current = true;
-    const timer = setTimeout(runOpeningCheck, 700);
+    const timer = setTimeout(() => void runOpeningCheck(), 300);
     return () => clearTimeout(timer);
   }, [runOpeningCheck]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', st => {
-      if (st === 'active' && Date.now() - lastCheckRef.current > 5 * 60 * 1000) {
-        void runOpeningCheck();
-      }
+      if (st === 'active') void runOpeningCheck();
     });
     return () => sub.remove();
   }, [runOpeningCheck]);
   useEffect(() => () => { aliveRef.current = false; }, []);
 
-  // Toque na notificação abre direto as informações da versão.
+  // Toque na notificação: conferência garantida com retry e card
+  // direto nas informações, mesmo se a versão tinha sido dispensada.
   useEffect(() => {
-    const open = async () => {
-      const found = await checkGithubForUpdate(true);
-      if (!aliveRef.current || !found || stageRef.current !== 'hidden') return;
-      setUpdate(found);
-      setStage('info');
-    };
     const sub = Notifications.addNotificationResponseReceivedListener(resp => {
-      if (resp.notification.request.content.data?.type === 'app-update') void open();
+      if (resp.notification.request.content.data?.type === 'app-update') {
+        void runOpeningCheck(true);
+      }
     });
     Notifications.getLastNotificationResponseAsync().then(resp => {
-      if (resp?.notification.request.content.data?.type === 'app-update') void open();
+      if (resp?.notification.request.content.data?.type === 'app-update') {
+        void runOpeningCheck(true);
+      }
+    }).catch(() => {});
+    // Notificação já na barra (chegou com app fechado): ao abrir, o
+    // card aparece sem exceção.
+    Notifications.getPresentedNotificationsAsync().then(list => {
+      const pending = list.some(n =>
+        n.request.content.data?.type === 'app-update'
+        && typeof n.request.content.data?.version === 'string'
+        && isNewerVersion(n.request.content.data.version, CURRENT_VERSION));
+      if (pending) void runOpeningCheck(true);
     }).catch(() => {});
     return () => sub.remove();
-  }, []);
+  }, [runOpeningCheck]);
 
   // Ao voltar da tela do instalador do Android, o app fecha e abre de
   // novo sozinho, já atualizado (e a abertura mostra o "O que mudou").

@@ -1,5 +1,34 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.11 (2026-12-26) — câmera que abre, sem piscar, e card garantido
+
+### Corrigido
+- Câmera da beta.10 (VisionCamera) não abriu no POCO do Gabriel
+  ("A câmera não abriu neste aparelho"). Volta à expo-camera, que
+  provou abrir e mostrar imagem na beta.8, removendo VisionCamera/
+  worklets/Nitro/MLKit-vision (aplicativo mais leve). O piscar
+  branco da beta.8 era a animação do obturador a cada captura de
+  análise: agora animateShutter={false} + shutterSound:false,
+  captura silenciosa de baixa qualidade só para o OCR no aparelho
+  (@react-native-ml-kit/text-recognition), arquivo temporário
+  apagado na hora, nunca na galeria. Só aceita nome+preço estáveis,
+  confirmação/quantidade, salvando volta à próxima até cancelar
+  manualmente, mesma etiqueta não recaptura até sair do quadro,
+  botão manual, lanterna, contador e preenchimento manual.
+  Erro de câmera/leitura mostra detalhe técnico ao tocar.
+- Card de atualização não apareceu ao abrir mesmo com notificação
+  entregue. Agora: confere ao abrir E a cada volta ao primeiro
+  plano (sem espera de 5 minutos), não espera permissão de
+  notificação para conferir, duas fontes redundantes (releases do
+  GitHub + catálogo da loja, maior versão válida), falha de rede
+  tenta de novo com espera crescente (3s a 90s) em vez de desistir
+  calado, toque na notificação e notificação já na barra abrem o
+  card sem exceção mesmo se a versão tinha sido dispensada, e
+  "Depois" só dispensa aquela versão (maior reaparece). Lógica de
+  decisão pura em src/updateLogic.ts com testes
+  (src/updateLogic.test.mjs) cobrindo maior/igual/dispensada/nova
+  maior após dispensar/falha e retry.
+
 ## 0.1.0-beta.10 (2026-12-26) — câmera profissional, sem tela preta
 
 ### Corrigido
