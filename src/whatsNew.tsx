@@ -19,27 +19,18 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.2 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, montada de forma mais profissional. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
-
-## Novo
-
-- Busca de listas na tela inicial, para achar uma lista pelo nome.
-- Sugestões ao digitar o item: o aplicativo lembra do que você já comprou, com o último preço e a unidade, e preenche para você.
-- Histórico nas Finalizadas: média das últimas compras e quanto a última variou em relação à anterior.
-- Depois de escanear uma etiqueta, dá para escanear outra sem sair da tela, com contador dos itens adicionados.
+/** Notas embutidas da 0.1.0-beta.3 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, com as telas reorganizadas para ficar tudo mais limpo e fácil de achar. Ainda é versão de teste: pode ter falhas, e o seu retorno ajuda a corrigir nas próximas.
 
 ## Melhorado
 
-- Escanear etiqueta mais simples: leitura, confirmação e correção manual na mesma tela, com a foto descartada e sem ir para a galeria.
-- Adicionar item mais rápido, com nome, preço, quantidade, tamanho e unidade na mesma tela.
-- Item marcado como comprado vai para o fim da lista, e os totais da lista e do carrinho ficam sempre visíveis.
-- Aplicativo mais leve para baixar e instalar.
-- Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.
-
-## Removido
-
-- Código de barras: saiu por completo, porque não funcionava do jeito esperado. O escanear etiqueta continua.`
+- Interfaces reorganizadas: uma ação principal por tela, coisas agrupadas por assunto e mais respiro entre os elementos.
+- Ícones novos e consistentes em todo o aplicativo, cada ação com o seu ícone.
+- Animações mais suaves e bem distribuídas, sem pulo nem piscada.
+- Tela inicial mais limpa: Tema e Finalizadas lado a lado, busca e nova lista bem separadas.
+- Dentro da lista: andamento da compra com barra de progresso, campos com nome e totais bem visíveis na barra inferior.
+- Escanear etiqueta com moldura mais clara e confirmação organizada.
+- Suas listas, conta e login continuam como estavam: nada foi perdido na atualização.`
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE

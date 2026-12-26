@@ -1070,11 +1070,11 @@ const styles = StyleSheet.create({
   greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     flexWrap: 'nowrap',
   },
-  greetingChar: { fontSize: 26, fontWeight: '900', letterSpacing: 0.4 },
+  greetingChar: { fontSize: 16.5, fontWeight: '800', letterSpacing: 0.2 },
   greeting: {
-    fontSize: 26, fontWeight: '900', letterSpacing: 0.4, textAlign: 'center',
+    fontSize: 16.5, fontWeight: '800', letterSpacing: 0.2, textAlign: 'left',
   },
 });

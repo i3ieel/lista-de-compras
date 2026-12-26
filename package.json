@@ -1,6 +1,6 @@
 {
   "name": "lista-de-compras-native",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "main": "index.ts",
   "private": true,
   "scripts": {
