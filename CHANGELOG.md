@@ -3,6 +3,19 @@
 ## 0.1.0-beta.5 (2026-12-26) — correções do vídeo da beta.4
 
 ### Novo
+- Categorias automáticas na ordem dos corredores do mercado
+  (hortifruti, padaria, carnes e frios, laticínios, mercearia,
+  bebidas, congelados, limpeza, higiene, pet e outros), com
+  opção de desligar em Personalização > Compras e voltar à
+  ordenação escolhida. Item sem categoria cai em Outros, sem
+  bagunçar a lista; comprados ficam no grupo No carrinho.
+- Cada lista com cor e ícone próprios, escolhíveis ao criar e ao
+  editar (toque no nome da lista), visíveis no cartão e no topo.
+- Foto de fundo da galeria em Personalização > Fundo e
+  animações: foto salva no aparelho, com véu de contraste para
+  leitura garantida, trocável e removível.
+- Som e vibração ao marcar item, com som desligável em
+  Personalização > Compras.
 - Círculo com a foto do perfil da conta (foto real do Google
   quando houver; iniciais como reserva, nunca foto inventada)
   somente na página principal, tocando abre Perfil e conta.

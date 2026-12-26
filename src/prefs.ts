@@ -30,6 +30,9 @@ export interface Prefs {
   suggestions: boolean; // sugestões de itens já comprados
   defaultSort: SortMode;
   confirmFinish: boolean; // confirmar ao finalizar compra
+  groupCategories: boolean; // agrupar por corredores do mercado
+  markSound: boolean; // som ao marcar item
+  backgroundPhotoUri: string | null; // foto da galeria como fundo
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -48,6 +51,9 @@ export const DEFAULT_PREFS: Prefs = {
   suggestions: true,
   defaultSort: 'added',
   confirmFinish: true,
+  groupCategories: true,
+  markSound: true,
+  backgroundPhotoUri: null,
 };
 
 const PREFS_KEY = 'lista-compras:prefs:v1';
@@ -78,6 +84,10 @@ export function normalizePrefs(raw: any): Prefs {
     defaultSort: oneOf(raw.defaultSort,
       ['added', 'alpha', 'price-asc', 'price-desc', 'qty-desc'] as const, d.defaultSort),
     confirmFinish: bool(raw.confirmFinish, d.confirmFinish),
+    groupCategories: bool(raw.groupCategories, d.groupCategories),
+    markSound: bool(raw.markSound, d.markSound),
+    backgroundPhotoUri: typeof raw.backgroundPhotoUri === 'string'
+      && raw.backgroundPhotoUri ? raw.backgroundPhotoUri : null,
   };
 }
 

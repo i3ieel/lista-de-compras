@@ -17,7 +17,35 @@ export interface ShopList {
   items: Item[];
   createdAt: number;
   finishedAt: number | null; // null = aberta
+  color?: string; // cor própria da lista (id em LIST_COLORS)
+  icon?: string; // ícone próprio da lista (nome em src/icons.tsx)
 }
+
+/** Cores/ícones que cada lista pode ter (Casa, Churrasco, Trabalho…). */
+export const LIST_COLORS: { id: string; label: string; hex: string }[] = [
+  { id: 'verde', label: 'Verde', hex: '#2e7d32' },
+  { id: 'azul', label: 'Azul', hex: '#1565c0' },
+  { id: 'roxo', label: 'Roxo', hex: '#6a3fb5' },
+  { id: 'laranja', label: 'Laranja', hex: '#c25e10' },
+  { id: 'rosa', label: 'Rosa', hex: '#b0307a' },
+  { id: 'vermelho', label: 'Vermelho', hex: '#b3261e' },
+  { id: 'marrom', label: 'Marrom', hex: '#6d4c2f' },
+  { id: 'cinza', label: 'Cinza', hex: '#5f6f5c' },
+];
+export const LIST_ICONS: { id: string; label: string }[] = [
+  { id: 'basket', label: 'Cesta' },
+  { id: 'cart', label: 'Carrinho' },
+  { id: 'tree', label: 'Casa' },
+  { id: 'bonfire', label: 'Churrasco' },
+  { id: 'wallet', label: 'Trabalho' },
+  { id: 'tag', label: 'Ofertas' },
+  { id: 'sun', label: 'Dia a dia' },
+  { id: 'sparkles', label: 'Festa' },
+];
+export const listColorHex = (l: ShopList): string =>
+  LIST_COLORS.find((c) => c.id === l.color)?.hex ?? LIST_COLORS[0].hex;
+export const listIconId = (l: ShopList): string =>
+  LIST_ICONS.some((i) => i.id === l.icon) ? String(l.icon) : 'basket';
 export interface AppData {
   lists: ShopList[];
 }
@@ -129,6 +157,8 @@ export function normalizeData(raw: any): AppData {
         name: l.name,
         createdAt: Number(l.createdAt) || Date.now(),
         finishedAt: l.finishedAt ? Number(l.finishedAt) : null,
+        color: LIST_COLORS.some((c) => c.id === l.color) ? l.color : undefined,
+        icon: LIST_ICONS.some((i) => i.id === l.icon) ? l.icon : undefined,
         items: Array.isArray(l.items)
           ? l.items.filter((i: any) => i && typeof i.name === 'string').map((i: any) => ({
               id: String(i.id ?? uid()),
@@ -171,4 +201,47 @@ export function parseLabelText(text: string): LabelHit {
   const name = lines.sort((a, b) => b.length - a.length)[0] ?? '';
   const det = detectUnit(name);
   return { name, price, size: det.size, unit: det.unit };
+}
+
+// ---------- categorias automáticas (ordem dos corredores) ----------
+export interface Category { id: string; label: string; icon: string; words: string[] }
+export const CATEGORIES: Category[] = [
+  { id: 'hortifruti', label: 'Hortifruti', icon: 'tree', words: ['banana','maca','laranja','limao','tomate','cebola','alho','batata','cenoura','alface','couve','mamao','abacaxi','melancia','uva','morango','pera','manga','abobora','pepino','pimentao','cheiro verde','salsa','fruta','verdura','legume'] },
+  { id: 'padaria', label: 'Padaria', icon: 'sun', words: ['pao','bolo','broa','croissant','torrada','biscoito','bolacha','rosca'] },
+  { id: 'carnes', label: 'Carnes e frios', icon: 'bonfire', words: ['carne','frango','peixe','linguica','salsicha','presunto','mortadela','bacon','costela','picanha','alcatra','patinho','moida','pernil','camarao','salame','hamburguer'] },
+  { id: 'laticinios', label: 'Laticínios e ovos', icon: 'egg', words: ['leite','queijo','iogurte','manteiga','margarina','requeijao','ovo','creme de leite','leite condensado','nata','coalhada'] },
+  { id: 'mercearia', label: 'Mercearia', icon: 'basket', words: ['arroz','feijao','macarrao','farinha','acucar','sal','oleo','azeite','cafe','molho','extrato','milho','ervilha','atum','sardinha','aveia','granola','mel','vinagre','tempero','fermento','chocolate','pipoca','fuba','lentilha','grao'] },
+  { id: 'bebidas', label: 'Bebidas', icon: 'cart', words: ['refrigerante','suco','agua','cerveja','vinho','energetico','cha','guarana','coca','soda','isotonico'] },
+  { id: 'congelados', label: 'Congelados', icon: 'moon', words: ['sorvete','pizza congelada','lasanha congelada','nuggets','batata frita congelada','acai','polpa'] },
+  { id: 'limpeza', label: 'Limpeza', icon: 'sparkles', words: ['detergente','sabao','amaciante','desinfetante','agua sanitaria','esponja','papel higienico','papel toalha','saco de lixo','alcool','limpador','vassoura','rodo','pano'] },
+  { id: 'higiene', label: 'Higiene e beleza', icon: 'eye', words: ['shampoo','condicionador','sabonete','creme dental','pasta de dente','escova de dente','desodorante','fio dental','absorvente','fralda','barbear','protetor solar','hidratante'] },
+  { id: 'pet', label: 'Pet', icon: 'checkCircle', words: ['racao','areia de gato','petisco','coleira'] },
+  { id: 'outros', label: 'Outros', icon: 'tag', words: [] },
+];
+export function categoryFor(name: string): Category {
+  const n = ` ${normName(name)} `;
+  for (const c of CATEGORIES) {
+    if (c.words.some((w) => n.includes(w))) return c;
+  }
+  return CATEGORIES[CATEGORIES.length - 1];
+}
+export interface ItemGroup { category: Category; items: Item[] }
+/** Agrupa na ordem dos corredores, mantendo a ordenação escolhida
+ *  dentro de cada categoria; comprados vão para o grupo final. */
+export function groupItems(items: Item[], mode: SortMode): ItemGroup[] {
+  const sorted = sortItems(items, mode);
+  const open = sorted.filter((i) => !i.bought);
+  const bought = sorted.filter((i) => i.bought);
+  const groups: ItemGroup[] = [];
+  for (const c of CATEGORIES) {
+    const inCat = open.filter((i) => categoryFor(i.name).id === c.id);
+    if (inCat.length) groups.push({ category: c, items: inCat });
+  }
+  if (bought.length) {
+    groups.push({
+      category: { id: 'carrinho', label: 'No carrinho', icon: 'cart', words: [] },
+      items: bought,
+    });
+  }
+  return groups;
 }

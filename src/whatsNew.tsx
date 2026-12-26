@@ -24,6 +24,10 @@ export const BUNDLED_NOTES: string = `Nova versão beta da Lista de Compras, cor
 
 ## Novo
 
+- Itens agrupados por corredores do mercado: hortifruti, carnes, limpeza, bebidas e mais, na ordem de passar pegando. Dá para desligar em Personalização > Compras.
+- Cada lista com cor e ícone próprios, ao criar e ao editar, para reconhecer Casa, Churrasco e Trabalho de relance.
+- Foto da sua galeria como fundo do aplicativo, com véu para ler bem, em Personalização > Fundo e animações.
+- Som e vibração ao marcar item no carrinho, desligável nas personalizações.
 - Círculo com a foto do seu perfil na página principal: toque nele para abrir Perfil e conta. Nas Configurações ele não aparece, porque lá já tem o Perfil e conta.
 
 ## Melhorado

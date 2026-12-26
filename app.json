@@ -56,7 +56,24 @@
         }
       ],
       "@react-native-google-signin/google-signin",
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "A Lista de Compras usa uma foto da sua galeria como fundo do aplicativo, só neste aparelho.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ]
     ],
     "owner": "i3ieels-team",
     "extra": {

@@ -19,11 +19,14 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import {
-  AppData, Item, ShopList, SortMode, SORT_LABELS,
+  AppData, Item, LIST_COLORS, LIST_ICONS, ShopList, SortMode, SORT_LABELS,
   boughtTotal, detectUnit, emptyData, fmtBRL, fmtDate, fmtDateTime,
-  itemSuggestions, itemTotal, listTotal, normalizeData, parseMoney,
-  sortItems, uid,
+  groupItems, itemSuggestions, itemTotal, listColorHex, listIconId,
+  listTotal, normalizeData, parseMoney, sortItems, uid,
 } from './src/lib';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import { useAudioPlayer } from 'expo-audio';
 import {
   Palette, THEME_LIST, ThemeChoice, ThemeId, greetingFor, loadThemeChoice,
   paletteFor, resolveTheme, saveThemeChoice,
@@ -449,7 +452,15 @@ export default function App() {
   return (
     <View style={[styles.fill, { backgroundColor: p.bg }]}>
       <StatusBar style={dark ? 'light' : 'dark'} />
-      {prefs.scenery && (
+      {prefs.backgroundPhotoUri ? (
+        <View style={[styles.fill, styles.sceneryWrap]} pointerEvents="none">
+          <Image source={{ uri: prefs.backgroundPhotoUri }}
+            style={styles.fill} resizeMode="cover" />
+          <View style={[styles.fill, styles.sceneryWrap, {
+            backgroundColor: dark ? 'rgba(8,20,14,0.78)' : 'rgba(243,246,239,0.82)',
+          }]} />
+        </View>
+      ) : prefs.scenery && (
         <View style={[styles.fill, styles.sceneryWrap, {
           opacity: prefs.sceneryIntensity === 'suave' ? 0.5
             : prefs.sceneryIntensity === 'viva' ? 1 : 0.82,
@@ -637,6 +648,8 @@ function HomeScreen({
   const initials = (user.displayName || user.email || '?')
     .trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
   const [newName, setNewName] = useState('');
+  const [newColor, setNewColor] = useState('verde');
+  const [newIcon, setNewIcon] = useState('basket');
   const [search, setSearch] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<ShopList | null>(null);
   const openAll = data.lists.filter((l) => !l.finishedAt);
@@ -650,6 +663,7 @@ function HomeScreen({
     const name = newName.trim(); if (!name) return;
     const list: ShopList = {
       id: uid(), name, items: [], createdAt: Date.now(), finishedAt: null,
+      color: newColor, icon: newIcon,
     };
     persist({ ...data, lists: [list, ...data.lists] });
     setNewName(''); onOpenList(list.id);
@@ -783,6 +797,35 @@ function HomeScreen({
             <Text style={{ color: p.onAccent, fontWeight: '800' }}>Criar</Text>
           </Pressable>
         </View>
+        <Text style={[styles.fieldLabel, { color: p.mut }]}>Cor e ícone da lista</Text>
+        <View style={styles.styleRow}>
+          {LIST_COLORS.map((c) => (
+            <Pressable key={c.id} onPress={() => setNewColor(c.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Cor ${c.label}${newColor === c.id ? ', selecionada' : ''}`}
+              style={[styles.colorDot, {
+                backgroundColor: c.hex,
+                borderColor: newColor === c.id ? p.ink : 'transparent',
+              }]}>
+              {newColor === c.id && <Icon name="check" color="#fff" size={15} />}
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.styleRow}>
+          {LIST_ICONS.map((ic) => (
+            <Pressable key={ic.id} onPress={() => setNewIcon(ic.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Ícone ${ic.label}${newIcon === ic.id ? ', selecionado' : ''}`}
+              style={[styles.iconPick, {
+                backgroundColor: newIcon === ic.id
+                  ? (LIST_COLORS.find((c) => c.id === newColor)?.hex ?? p.accent) : p.soft,
+                borderColor: newIcon === ic.id ? 'transparent' : p.line,
+              }]}>
+              <Icon name={ic.id as IconName} size={19}
+                color={newIcon === ic.id ? '#fff' : p.accentDark} />
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       {openAll.length > 1 && (
@@ -823,8 +866,8 @@ function HomeScreen({
               backgroundColor: p.card, borderColor: p.line, opacity: pressed ? 0.88 : 1,
             }]}>
             <View style={styles.row}>
-              <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
-                <Icon name="basket" color={p.accentDark} size={21} />
+              <View style={[styles.rowIcon, { backgroundColor: listColorHex(l) }]}>
+                <Icon name={listIconId(l) as IconName} color="#fff" size={21} />
               </View>
               <View style={styles.flex}>
                 <Text style={[styles.listName, { color: p.ink }]} numberOfLines={1}>{l.name}</Text>
@@ -897,6 +940,14 @@ function ListScreen({
   const [renaming, setRenaming] = useState(false);
   const [listName, setListName] = useState(list.name);
   const items = useMemo(() => sortItems(list.items, sort), [list.items, sort]);
+  const groups = useMemo(
+    () => (prefs.groupCategories ? groupItems(list.items, sort) : null),
+    [list.items, sort, prefs.groupCategories]);
+  const popPlayer = useAudioPlayer(require('./assets/pop.wav'));
+  const playPop = () => {
+    if (!prefs.markSound) return;
+    try { popPlayer.seekTo(0); popPlayer.play(); } catch {}
+  };
   const suggestions = useMemo(
     () => (editing || !prefs.suggestions ? [] : itemSuggestions(data, name)),
     [data, name, editing, prefs.suggestions]);
@@ -939,6 +990,61 @@ function ListScreen({
   };
   const inputStyle = [styles.input, { color: p.ink, borderColor: p.line }];
 
+  const renderItem = (i: Item) => (
+        <View key={i.id}
+          style={[styles.itemCard, { backgroundColor: p.card, borderColor: p.line }]}>
+          <Pressable
+            disabled={readOnly}
+            onPress={() => {
+              if (!i.bought) playPop();
+              if (prefs.vibration) Vibration.vibrate(25);
+              onChange((l) => ({
+                ...l, items: l.items.map((x) => x.id === i.id ? { ...x, bought: !x.bought } : x),
+              }));
+            }}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: i.bought }}
+            accessibilityLabel={`${i.name}${i.bought ? ', no carrinho' : ''}`}
+            style={({ pressed }) => [styles.checkBox, {
+              borderColor: p.accent,
+              backgroundColor: i.bought ? p.accent : 'transparent',
+              opacity: pressed ? 0.75 : 1,
+            }]}>
+            {i.bought && <Icon name="check" color={p.onAccent} size={18} />}
+          </Pressable>
+          <View style={styles.flex}>
+            <Text style={[styles.listName, {
+              color: p.ink,
+              textDecorationLine: i.bought ? 'line-through' : 'none',
+              opacity: i.bought ? 0.55 : 1,
+            }]} numberOfLines={2}>{i.name}</Text>
+            <Text style={[styles.note, { color: p.mut }]}>
+              {fmtBRL(i.price)} × {i.qty}
+              {i.size ? ` · ${i.size} ${i.unit}` : ` · ${i.unit}`}
+            </Text>
+          </View>
+          <View style={styles.itemSide}>
+            <Text style={[styles.listTotal, { color: p.ink }]}>{fmtBRL(itemTotal(i))}</Text>
+            {!readOnly && (
+              <View style={styles.itemActions}>
+                <IconButton icon="pencil" label={`Editar ${i.name}`}
+                  color={p.accentDark} bg={p.soft}
+                  onPress={() => {
+                    setEditing(i); setName(i.name);
+                    setPriceText(i.price.toFixed(2).replace('.', ','));
+                    setQty(i.qty); setSizeText(i.size); setUnitText(i.unit);
+                  }} />
+                <IconButton icon="trash" label={`Apagar ${i.name}`}
+                  color={p.danger} bg={p.goldSoft}
+                  onPress={() => onChange((l) => ({
+                    ...l, items: l.items.filter((x) => x.id !== i.id),
+                  }))} />
+              </View>
+            )}
+          </View>
+        </View>
+  );
+
   return (
     <View style={styles.fill}>
       <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 128, gap }]}
@@ -947,6 +1053,7 @@ function ListScreen({
           <BackButton palette={p} onPress={onBack} />
           <View style={styles.flex}>
             {renaming && !readOnly ? (
+              <View style={{ gap: 10 }}>
               <View style={styles.row}>
                 <TextInput value={listName} onChangeText={setListName} autoFocus
                   style={[styles.input, styles.flex, {
@@ -963,10 +1070,41 @@ function ListScreen({
                   <Text style={{ color: p.onAccent, fontWeight: '800' }}>Salvar</Text>
                 </Pressable>
               </View>
+              <View style={styles.styleRow}>
+                {LIST_COLORS.map((c) => (
+                  <Pressable key={c.id}
+                    onPress={() => onChange((l) => ({ ...l, color: c.id }))}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Cor ${c.label}${list.color === c.id ? ', selecionada' : ''}`}
+                    style={[styles.colorDot, {
+                      backgroundColor: c.hex,
+                      borderColor: list.color === c.id ? p.ink : 'transparent',
+                    }]}>
+                    {list.color === c.id && <Icon name="check" color="#fff" size={15} />}
+                  </Pressable>
+                ))}
+                {LIST_ICONS.map((ic) => (
+                  <Pressable key={ic.id}
+                    onPress={() => onChange((l) => ({ ...l, icon: ic.id }))}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ícone ${ic.label}${listIconId(list) === ic.id ? ', selecionado' : ''}`}
+                    style={[styles.iconPick, {
+                      backgroundColor: listIconId(list) === ic.id ? listColorHex(list) : p.soft,
+                      borderColor: listIconId(list) === ic.id ? 'transparent' : p.line,
+                    }]}>
+                    <Icon name={ic.id as IconName} size={19}
+                      color={listIconId(list) === ic.id ? '#fff' : p.accentDark} />
+                  </Pressable>
+                ))}
+              </View>
+              </View>
             ) : (
               <Pressable disabled={readOnly}
                 onPress={() => { setListName(list.name); setRenaming(true); }}>
                 <View style={styles.titleRow}>
+                  <View style={[styles.rowIcon, { backgroundColor: listColorHex(list) }]}>
+                    <Icon name={listIconId(list) as IconName} color="#fff" size={21} />
+                  </View>
                   <Text style={[styles.h1, styles.flex, { color: p.ink, fontSize: 25 * scale }]} numberOfLines={1}>
                     {list.name}
                   </Text>
@@ -975,7 +1113,7 @@ function ListScreen({
                 <Text style={[styles.note, { color: p.mut }]}>
                   {readOnly
                     ? `Finalizada em ${list.finishedAt ? fmtDateTime(list.finishedAt) : ''} · somente leitura`
-                    : 'Toque no nome para renomear'}
+                    : 'Toque no nome para renomear, trocar cor e ícone'}
                 </Text>
               </Pressable>
             )}
@@ -1159,60 +1297,20 @@ function ListScreen({
               Nenhum item ainda. Adicione acima ou escaneie a etiqueta.
             </Text>
           </View>
-        ) : items.map((i) => (
-          <View key={i.id}
-            style={[styles.itemCard, { backgroundColor: p.card, borderColor: p.line }]}>
-            <Pressable
-              disabled={readOnly}
-              onPress={() => {
-                if (prefs.vibration) Vibration.vibrate(25);
-                onChange((l) => ({
-                  ...l, items: l.items.map((x) => x.id === i.id ? { ...x, bought: !x.bought } : x),
-                }));
-              }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: i.bought }}
-              accessibilityLabel={`${i.name}${i.bought ? ', no carrinho' : ''}`}
-              style={({ pressed }) => [styles.checkBox, {
-                borderColor: p.accent,
-                backgroundColor: i.bought ? p.accent : 'transparent',
-                opacity: pressed ? 0.75 : 1,
-              }]}>
-              {i.bought && <Icon name="check" color={p.onAccent} size={18} />}
-            </Pressable>
-            <View style={styles.flex}>
-              <Text style={[styles.listName, {
-                color: p.ink,
-                textDecorationLine: i.bought ? 'line-through' : 'none',
-                opacity: i.bought ? 0.55 : 1,
-              }]} numberOfLines={2}>{i.name}</Text>
-              <Text style={[styles.note, { color: p.mut }]}>
-                {fmtBRL(i.price)} × {i.qty}
-                {i.size ? ` · ${i.size} ${i.unit}` : ` · ${i.unit}`}
-              </Text>
-            </View>
-            <View style={styles.itemSide}>
-              <Text style={[styles.listTotal, { color: p.ink }]}>{fmtBRL(itemTotal(i))}</Text>
-              {!readOnly && (
-                <View style={styles.itemActions}>
-                  <IconButton icon="pencil" label={`Editar ${i.name}`}
-                    color={p.accentDark} bg={p.soft}
-                    onPress={() => {
-                      setEditing(i); setName(i.name);
-                      setPriceText(i.price.toFixed(2).replace('.', ','));
-                      setQty(i.qty); setSizeText(i.size); setUnitText(i.unit);
-                    }} />
-                  <IconButton icon="trash" label={`Apagar ${i.name}`}
-                    color={p.danger} bg={p.goldSoft}
-                    onPress={() => onChange((l) => ({
-                      ...l, items: l.items.filter((x) => x.id !== i.id),
-                    }))} />
-                </View>
-              )}
-            </View>
-          </View>
-        ))}
-
+        ) : (groups
+          ? groups.flatMap((g) => [
+              <View key={`cat-${g.category.id}`} style={styles.categoryRow}>
+                <Icon name={g.category.icon as IconName} color={p.accentDark} size={17} />
+                <Text style={[styles.categoryLabel, { color: p.ink }]}>
+                  {g.category.label}
+                </Text>
+                <Text style={[styles.note, { color: p.mut }]}>
+                  {g.items.length} {g.items.length === 1 ? 'item' : 'itens'}
+                </Text>
+              </View>,
+              ...g.items.map((i) => renderItem(i)),
+            ])
+          : items.map((i) => renderItem(i)))}
         {!readOnly ? (
           <Pressable
             onPress={() => {
@@ -1592,6 +1690,72 @@ function SettingsScreen({
               subtitle="O desenho animado do tema atrás das telas"
               value={prefs.scenery} palette={p}
               onChange={(v) => onPrefs({ scenery: v })} />
+            <View style={styles.prefBlock}>
+              <View style={styles.row}>
+                <View style={[styles.rowIcon, { backgroundColor: p.soft }]}>
+                  <Icon name="camera" color={p.accentDark} size={20} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.prefTitle, { color: p.ink }]}>Foto de fundo</Text>
+                  <Text style={[styles.note, { color: p.mut }]}>
+                    {prefs.backgroundPhotoUri
+                      ? 'Usando uma foto da sua galeria, com véu para ler bem'
+                      : 'Usar uma foto da sua galeria atrás das telas'}
+                  </Text>
+                </View>
+                {prefs.backgroundPhotoUri && (
+                  <Image source={{ uri: prefs.backgroundPhotoUri }}
+                    style={styles.photoThumb} />
+                )}
+              </View>
+              <View style={styles.row}>
+                <Pressable
+                  accessibilityRole="button" accessibilityLabel="Escolher foto de fundo"
+                  style={({ pressed }) => [styles.primary, styles.flex, styles.actionBtn, {
+                    backgroundColor: p.accent, opacity: pressed ? 0.85 : 1,
+                  }]}
+                  onPress={async () => {
+                    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                    if (!perm.granted) { setMsg('Permita o acesso às fotos para escolher o fundo.'); return; }
+                    const res = await ImagePicker.launchImageLibraryAsync({
+                      mediaTypes: ['images'], allowsEditing: true,
+                      aspect: [9, 16], quality: 0.85,
+                    });
+                    if (res.canceled || !res.assets?.[0]?.uri) return;
+                    try {
+                      const dest = `${FileSystem.documentDirectory}background-photo.jpg`;
+                      await FileSystem.copyAsync({ from: res.assets[0].uri, to: dest });
+                      onPrefs({ backgroundPhotoUri: `${dest}?v=${Date.now()}` });
+                    } catch {
+                      onPrefs({ backgroundPhotoUri: res.assets[0].uri });
+                    }
+                  }}>
+                  <Icon name="camera" color={p.onAccent} size={18} />
+                  <Text style={{ color: p.onAccent, fontWeight: '800' }}>
+                    {prefs.backgroundPhotoUri ? 'Trocar foto' : 'Escolher foto'}
+                  </Text>
+                </Pressable>
+                {prefs.backgroundPhotoUri && (
+                  <Pressable
+                    accessibilityRole="button" accessibilityLabel="Remover foto de fundo"
+                    style={({ pressed }) => [styles.ghostBtn, styles.actionBtn, {
+                      borderColor: p.line, backgroundColor: p.card,
+                      opacity: pressed ? 0.8 : 1,
+                    }]}
+                    onPress={async () => {
+                      onPrefs({ backgroundPhotoUri: null });
+                      if (FileSystem.documentDirectory) {
+                        FileSystem.deleteAsync(
+                          `${FileSystem.documentDirectory}background-photo.jpg`,
+                          { idempotent: true }).catch(() => {});
+                      }
+                    }}>
+                    <Icon name="trash" color={p.danger} size={17} />
+                    <Text style={{ color: p.danger, fontWeight: '800' }}>Remover</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
             <PrefSwitch icon="sparkles" title="Animação da paisagem"
               subtitle="Neve, fogos e movimento conforme o tema"
               value={prefs.sceneryAnimation} palette={p}
@@ -1708,6 +1872,14 @@ function SettingsScreen({
                 })}
               </View>
             </View>
+            <PrefSwitch icon="rows" title="Agrupar por corredores"
+              subtitle="Hortifruti, carnes, limpeza e mais, na ordem do mercado"
+              value={prefs.groupCategories} palette={p}
+              onChange={(v) => onPrefs({ groupCategories: v })} />
+            <PrefSwitch icon="sparkles" title="Som ao marcar item"
+              subtitle="Um toquezinho satisfatório ao pôr no carrinho"
+              value={prefs.markSound} palette={p}
+              onChange={(v) => onPrefs({ markSound: v })} />
             <PrefSwitch icon="checkCircle" title="Confirmar ao finalizar"
               subtitle="Perguntar antes de fechar a compra"
               value={prefs.confirmFinish} palette={p}
@@ -2059,6 +2231,21 @@ const styles = StyleSheet.create({
     flex: 1, minHeight: 42, borderRadius: 11,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6,
   },
+  styleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  colorDot: {
+    width: 34, height: 34, borderRadius: 17, borderWidth: 2.5,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  iconPick: {
+    width: 38, height: 38, borderRadius: 13, borderWidth: 1,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  categoryRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 2, marginTop: 6,
+  },
+  categoryLabel: { flex: 1, fontSize: 14.5, fontWeight: '900' },
+  photoThumb: { width: 44, height: 44, borderRadius: 13 },
   accentDot: {
     width: 18, height: 18, borderRadius: 9, borderWidth: 2,
   },
