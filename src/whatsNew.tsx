@@ -19,17 +19,18 @@ const CURRENT_VERSION: string = String((appConfig.expo as any)?.version ?? '0.0.
 const SEEN_KEY = 'lista-compras:whatsnew-seen-version';
 const IS_BETA = /-beta\.\d+$/i.test(CURRENT_VERSION);
 
-/** Notas embutidas da 0.1.0-beta.9 (markdown simples: ## e -). */
-export const BUNDLED_NOTES: string = `Correções do seu teste da beta.8, com suas listas, conta e login preservados.
+/** Notas embutidas da 0.1.0-beta.10 (markdown simples: ## e -). */
+export const BUNDLED_NOTES: string = `Correção da tela preta que você viu na beta.9, com suas listas, conta e login preservados. Desculpa pelo transtorno.
 
 ## Corrigido
 
-- Câmera sem piscar: agora ela analisa a imagem em tempo real, sem tirar foto para procurar a etiqueta. Sem clique, sem clarão e sem piscada branca; ela só aceita quando nome e preço aparecem estáveis, e aí abre a confirmação. Salvando, volta a procurar a próxima até você cancelar. O botão Ler etiqueta agora continua lá e também não tira foto.
-- Efeito do cartão funcionando: brilho, ondas, pontinhos, listras e confete agora aparecem e animam de verdade no cartão da lista na tela inicial. Na personalização da lista há uma prévia ao vivo do cartão para você ver o efeito antes de salvar.
+- Câmera de verdade: troquei a câmera caseira que ficou preta pela câmera profissional que os grandes aplicativos usam, com a leitura da etiqueta em tempo real por cima dela. Continua sem tirar foto para procurar, sem clarão e sem piscar: ela só aceita quando nome e preço aparecem estáveis, abre a confirmação e, salvando, volta a procurar a próxima até você cancelar.
+- Se a câmera não abrir, nada de tela preta travada: aparece o caminho para preencher manualmente.
+- Toque na tela para focar na etiqueta e lanterna continuam disponíveis.
 
 ## Melhorado
 
-- Nada é salvo da câmera: nenhum quadro vira arquivo nem vai para a galeria, e a leitura acontece só no seu aparelho, sem internet.`
+- Nada é salvo da câmera: nenhum quadro vira arquivo nem vai para a galeria, e a leitura acontece só no seu aparelho, sem internet.`;
 
 /**
  * true só quando a versão instalada ainda não foi vista NESTE

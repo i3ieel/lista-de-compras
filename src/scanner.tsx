@@ -1,7 +1,8 @@
 // Escanear etiqueta SEM fotografar para analisar (opção 1 do
-// Gabriel, beta.9): a câmera analisa os quadros da prévia em tempo
-// real (módulo nativo local LabelCamera, CameraX ImageAnalysis +
-// ML Kit no aparelho). Nenhum obturador é disparado para procurar a
+// Gabriel): câmera profissional VisionCamera v5 (beta.10, no lugar
+// do módulo caseiro que deu tela preta) com ML Kit no aparelho
+// lendo os quadros da prévia em tempo real. Nenhum obturador é
+// disparado para procurar a
 // etiqueta, então não há clarão nem piscada branca; nenhum quadro é
 // salvo em arquivo nem vai para a galeria. Só quando nome+preço se
 // repetem estáveis ele aceita a etiqueta e abre a confirmação/
@@ -12,6 +13,11 @@ import {
   ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, Vibration, View,
 } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
+import {
+  Camera, CommonResolutions, useCameraDevice, useFrameOutput,
+} from 'react-native-vision-camera';
+import { useTextRecognition } from 'react-native-vision-camera-mlkit';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   Item, detectUnit, fmtBRL, parseLabelText, parseMoney, uid,
 } from './lib';
@@ -35,33 +41,6 @@ const SENSITIVITY: Record<CaptureSensitivity, { stable: number; intervalMs: numb
   rapida: { stable: 2, intervalMs: 600 },
 };
 
-// Módulo nativo local (CameraX + ML Kit): analisa os quadros da
-// prévia sem disparar foto. Carregado só ao abrir esta tela; se não
-// estiver disponível, a tela mostra o caminho manual em vez de cair.
-let NativeLabelCameraCache: any = undefined;
-function NativeLabelCamera(props: any) {
-  if (NativeLabelCameraCache === undefined) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      NativeLabelCameraCache = require('../modules/label-camera').LabelCameraView;
-    } catch {
-      NativeLabelCameraCache = null;
-    }
-  }
-  if (!NativeLabelCameraCache) {
-    return (
-      <View style={[props.style, styles.center, { backgroundColor: '#10251c', padding: 24 }]}>
-        <Text style={[styles.hint, { textAlign: 'center' }]}>
-          A leitura automática não está disponível neste aparelho.
-          Use “Preencher manualmente” abaixo.
-        </Text>
-      </View>
-    );
-  }
-  const Comp = NativeLabelCameraCache;
-  return <Comp {...props} />;
-}
-
 export function LabelScannerScreen({
   palette, autoCapture, sensitivity, vibration, onAdd, onClose,
 }: {
@@ -82,6 +61,7 @@ export function LabelScannerScreen({
   const [sessionCount, setSessionCount] = useState(0);
   const [error, setError] = useState('');
   const [detected, setDetected] = useState(false); // etiqueta candidata no quadro
+  const [camError, setCamError] = useState('');
   const p = palette;
 
   // Estado do laço automático (refs: não re-renderiza a cada leitura).
@@ -93,6 +73,7 @@ export function LabelScannerScreen({
   const lastHitRef = useRef<{ hit: ReturnType<typeof parseLabelText>; at: number } | null>(null);
   const waitingManualRef = useRef(false);
   const closedRef = useRef(false);
+  const lastProcessedRef = useRef(0);
 
   // Ao voltar das configurações do Android, reconfere a permissão:
   // se a pessoa liberou a câmera lá, esta tela some sozinha.
@@ -168,6 +149,10 @@ export function LabelScannerScreen({
   // tirada: é só a prévia sendo lida em tempo real, sem piscar.
   const handleFrameText = useCallback((text: string) => {
     if (closedRef.current || draftRef.current) return;
+    const now = Date.now();
+    if (!waitingManualRef.current
+      && now - lastProcessedRef.current < SENSITIVITY[sensitivity].intervalMs) return;
+    lastProcessedRef.current = now;
     const hit = parseLabelText(text);
     lastHitRef.current = { hit, at: Date.now() };
     if (waitingManualRef.current) {
@@ -224,6 +209,27 @@ export function LabelScannerScreen({
     // Volta sozinho para capturar a próxima (laço automático ou botão).
   };
 
+  // Câmera profissional (VisionCamera) + ML Kit em tempo real:
+  // nenhum quadro vira foto/arquivo; o texto vai para a lógica acima.
+  const device = useCameraDevice('back');
+  const { textRecognition } = useTextRecognition({ language: 'LATIN' });
+  const frameOutput = useFrameOutput({
+    targetResolution: CommonResolutions.VGA_16_9,
+    pixelFormat: 'yuv',
+    dropFramesWhileBusy: true,
+    onFrame(frame) {
+      'worklet';
+      try {
+        const result = textRecognition(frame, { outputOrientation: 'portrait' });
+        scheduleOnRN(handleFrameText, result.text);
+      } catch {
+        // Quadro ilegível é normal ao procurar; segue em silêncio.
+      } finally {
+        frame.dispose();
+      }
+    },
+  });
+
   if (!permission) {
     return (
       <View style={[styles.fill, styles.center, { backgroundColor: p.bg }]}>
@@ -278,14 +284,26 @@ export function LabelScannerScreen({
   const cornerColor = detected ? '#57e389' : '#ffffff';
   return (
     <View style={[styles.fill, { backgroundColor: '#000' }]}>
-      <NativeLabelCamera
-        style={StyleSheet.absoluteFill}
-        active={!draft}
-        torch={torch}
-        intervalMs={SENSITIVITY[sensitivity].intervalMs}
-        onText={(e: any) => handleFrameText(String(e?.nativeEvent?.text ?? ''))}
-        onError={(e: any) => setError(String(e?.nativeEvent?.message ?? 'Não consegui abrir a câmera.'))}
-      />
+      {device && !camError ? (
+        <Camera
+          style={StyleSheet.absoluteFill}
+          device={device}
+          isActive={!draft}
+          outputs={[frameOutput]}
+          constraints={[{ resolutionBias: frameOutput }]}
+          torchMode={torch ? 'on' : 'off'}
+          enableNativeTapToFocusGesture
+          onError={(e) => setCamError(e?.message ?? 'Não consegui abrir a câmera.')}
+        />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: '#10251c', padding: 24 }]}>
+          <Text style={[styles.hint, { textAlign: 'center' }]}>
+            {camError
+              ? 'A câmera não abriu neste aparelho. Use “Preencher manualmente” abaixo.'
+              : 'Procurando a câmera traseira… Se não aparecer, use “Preencher manualmente” abaixo.'}
+          </Text>
+        </View>
+      )}
       <View style={styles.topBar}>
         <Pressable onPress={cancelAll} style={styles.chip} accessibilityLabel="Cancelar e voltar">
           <Icon name="close" color="#fff" size={18} />

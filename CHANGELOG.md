@@ -1,5 +1,24 @@
 # Lista de Compras — histórico de versões
 
+## 0.1.0-beta.10 (2026-12-26) — câmera profissional, sem tela preta
+
+### Corrigido
+- Tela preta na captura de etiqueta (teste do Gabriel na beta.9):
+  o módulo de câmera caseiro (modules/label-camera) foi removido e
+  substituído pela câmera profissional VisionCamera v5
+  (react-native-vision-camera 5.2.5 + worklets + Nitro, compatível
+  com Expo SDK 58 / React Native 0.88) com ML Kit de texto latino
+  no aparelho (react-native-vision-camera-mlkit, só texto, sem
+  código de barras nem outros idiomas). Mantida a opção 1 dele:
+  análise em tempo real sem fotografar para procurar, sem clarão
+  nem piscada; só aceita nome+preço estáveis, confirmação/
+  quantidade, salvando volta à próxima até cancelar manualmente,
+  mesma etiqueta não recaptura até sair do quadro, botão manual
+  Ler etiqueta agora sem foto, lanterna, contador e preenchimento
+  manual. Se a câmera falhar, mostra o caminho manual em vez de
+  tela preta. Nenhum quadro vira arquivo nem vai para a galeria,
+  sem nuvem e sem custo.
+
 ## 0.1.0-beta.9 (2026-12-26) — câmera sem fotografar e efeito do cartão
 
 ### Corrigido
