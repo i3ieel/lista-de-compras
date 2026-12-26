@@ -2,13 +2,10 @@
 // gratuito (Spark, sem cartão/Blaze) do Minha Escala e da i3-Store:
 // calendario-de-escala-v1. A conta é a mesma dos outros aplicativos.
 //
-// PENDENTE (passo do Gabriel, antes do primeiro build publicado):
-// registrar o aplicativo Android com.gabriel.listadecompras nesse
-// projeto Firebase, adicionar o SHA-1 da chave de assinatura própria
-// deste app e baixar o google-services.json final para a raiz do
-// projeto (e o appId abaixo passa a ser o desse registro). Sem isso,
-// e-mail/senha já funciona e o Google mostra erro amigável
-// (DEVELOPER_ERROR) em vez de quebrar.
+// Registrado em 2026-12-26 pela conta limitada biel-firebase-apps
+// (federação de identidade do GitHub, sem chave): aplicativo Android
+// com.gabriel.listadecompras com o SHA-1 da chave de assinatura
+// própria deste app, google-services.json na raiz do projeto.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initializeApp } from 'firebase/app';
 import {
@@ -28,9 +25,8 @@ const firebaseConfig = {
   projectId: 'calendario-de-escala-v1',
   storageBucket: 'calendario-de-escala-v1.firebasestorage.app',
   messagingSenderId: '610370187971',
-  // appId do registro Android com.gabriel.listadecompras (a preencher
-  // com o google-services.json final; vazio não impede e-mail/senha).
-  appId: '',
+  // appId do registro Android com.gabriel.listadecompras.
+  appId: '1:610370187971:android:f5686b4e47bff20cd52876',
 };
 export const GOOGLE_WEB_CLIENT_ID =
   '610370187971-9gnrfakdtht5017gogvg34aeai9kmtvk.apps.googleusercontent.com';
