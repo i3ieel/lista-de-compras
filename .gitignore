@@ -1,0 +1,16 @@
+node_modules/
+.expo/
+dist/
+*.log
+.DS_Store
+*.keystore
+*.jks
+*.p12
+signing-key-info.txt
+.env
+.env.*
+credentials.json
+keystore.jks
+/android/
+/ios/
+*.apk

@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "Lista de Compras",
+    "slug": "lista-de-compras",
+    "version": "0.1.0-beta.1",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "listadecompras",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gabriel.listadecompras"
+    },
+    "android": {
+      "package": "com.gabriel.listadecompras",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png",
+        "backgroundColor": "#063d2e"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.VIBRATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
+      "icon": "./assets/icon.png"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "A Lista de Compras usa a câmera para ler o código de barras e a etiqueta dos produtos.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1e7d46",
+          "defaultChannel": "atualizacoes"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#063d2e"
+        }
+      ],
+      "@react-native-google-signin/google-signin",
+      "expo-background-task"
+    ],
+    "owner": "i3ieels-team",
+    "extra": {
+      "beta": true
+    }
+  }
+}
